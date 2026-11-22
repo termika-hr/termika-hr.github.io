@@ -9,6 +9,11 @@
 // `check: true` marks a direction that no source states outright; confirm it with the local club.
 
 export const REGIONS = ['north', 'istria', 'lika', 'dalmatia'];
+// HACZ (Croatian Civil Aviation Agency, CCAA) Infolist "Parajedriličarstvo", 2013: approved launch sites
+// with coordinates, heights and wind directions. Sites added from it on 2026-11-22; where it gives no
+// direction, the direction comes from the terrain slope (and the landing field) and is marked `check`.
+const CCAA = { hr: 'HACZ (CCAA) Infolist Parajedriličarstvo, 2013.', en: 'CCAA Infolist Paragliding, 2013' };
+const CCAA_TERRAIN = { hr: 'HACZ (CCAA) Infolist Parajedriličarstvo, 2013.; smjer iz modela terena', en: 'CCAA Infolist Paragliding, 2013; direction from a terrain model' };
 const CLUB = (who) => ({ hr: `klupska mreža flumen.club (${who})`, en: `club network flumen.club (${who})` });
 const WITH_CLUB = (base, who) => ({ hr: `${base.hr ?? base}; smjerovi: klupska mreža flumen.club (${who})`, en: `${base.en ?? base}; directions: club network flumen.club (${who})` });
 
@@ -135,6 +140,24 @@ export const SITES = [
     note: { hr: 'Aerodrom: smjerovi su smjerovi uzletne staze.', en: 'Airfield: the directions are those of the runway.' },
   },
   {
+    id: 'sljeme-glistin', name: 'Sljeme – Glistin start', region: 'north',
+    lat: 45.9169, lon: 15.9206, elev: 550, dirs: ['NW', 'N', 'NE'],
+    src: CCAA,
+    note: { hr: 'Sjeverna strana Medvednice, iznad Gornje Bistre. Sletište: parkiralište u Gornjoj Bistri. PK Zagreb.', en: 'North side of Medvednica, above Gornja Bistra. Landing: the car park in Gornja Bistra. PK Zagreb.' },
+  },
+  {
+    id: 'mali-kalnik', name: 'Mali Kalnik', region: 'north',
+    lat: 46.1206, lon: 16.4114, elev: 364, dirs: ['SW', 'W'],
+    src: CCAA,
+    note: { hr: 'Padina Maloga Kalnika, 1,5 km od Gornje Rijeke. Sletište podno Maloga Kalnika, istočno od Deklešanca. PG Feniks.', en: 'Slope of Mali Kalnik, 1.5 km from Gornja Rijeka. Landing below Mali Kalnik, east of Deklešanec. PG Feniks.' },
+  },
+  {
+    id: 'plis', name: 'Pliš (Papuk)', region: 'north',
+    lat: 45.4758, lon: 17.6500, elev: 559, dirs: ['S'], check: true,
+    src: CCAA_TERRAIN,
+    note: { hr: 'Južna strana Papuka, 1 km od Velike. Sletište u podnožju Pliša. Letački klub Bumbar (Požega). Položaj iz dokumenta ne odgovara visini terena: provjeri točnu lokaciju starta.', en: 'South side of Papuk, 1 km from Velika. Landing at the foot of Pliš. Club Bumbar (Požega). The position in the document doesn’t match the terrain height: check where the launch is.' },
+  },
+  {
     id: 'zbelac', name: 'Grobnik – Žbelac', region: 'istria',
     lat: 45.3983, lon: 14.5459, elev: 860, dirs: ['WSW', 'W'], dirsWarn: ['SSW', 'SW', 'WNW'],
     src: CLUB('PJK Flumen'),
@@ -143,6 +166,18 @@ export const SITES = [
     id: 'duplja', name: 'Duplja (Novi Vinodolski)', region: 'istria',
     lat: 45.1469, lon: 14.8049, elev: 301, dirs: ['S', 'SSW', 'SW', 'WSW'], dirsWarn: ['E', 'ESE', 'SE', 'SSE', 'W', 'WNW'],
     src: CLUB('KTD Ivanj'),
+  },
+  {
+    id: 'lic', name: 'Lič (Mala Viševica)', region: 'istria',
+    lat: 45.2787, lon: 14.7714, elev: 1058, dirs: ['SW', 'W'],
+    src: CCAA,
+    note: { hr: 'Ispod vrha Male Viševice, obraslo vegetacijom. Sletište: Ličko polje. DEŠ Adrenalin (Delnice).', en: 'Below the top of Mala Viševica, overgrown. Landing: Ličko polje. DEŠ Adrenalin (Delnice).' },
+  },
+  {
+    id: 'ucka-vrh', name: 'Učka – vrh', region: 'istria',
+    lat: 45.2850, lon: 14.2020, elev: 1396, dirs: ['W', 'NW'],
+    src: CCAA,
+    note: { hr: 'Vrlo strm i kratak start. Sletište: Boljunsko polje. KSL Homo volans.', en: 'Very steep, short launch. Landing: Boljunsko polje. KSL Homo volans.' },
   },
   {
     id: 'gasparac', name: 'Gašparac', region: 'lika',
@@ -176,8 +211,38 @@ export const SITES = [
   },
   {
     id: 'greda', name: 'Greda (Hrvace, Sinj)', region: 'dalmatia',
-    lat: 43.8297, lon: 16.6425, elev: 861, dirs: ['SE', 'S', 'SW'],
-    src: 'HR XC liga, visitsinj.hr',
+    lat: 43.8297, lon: 16.6425, elev: 861, dirs: ['S', 'SW'],
+    src: { hr: 'HR XC liga, visitsinj.hr; smjerovi: HACZ (CCAA) 2013.', en: 'HR XC liga, visitsinj.hr; directions: CCAA 2013' },
     note: { hr: 'Termika često već ujutro. KSL Pegaz.', en: 'Thermals often start early. Club Pegaz.' },
+  },
+  {
+    id: 'svilaja', name: 'Svilaja', region: 'dalmatia',
+    lat: 43.7903, lon: 16.4969, elev: 1230, dirs: ['NE', 'ENE'], check: true,
+    src: CCAA_TERRAIN,
+    note: { hr: 'Iznad sela Potravlje. Sletište: travnata površina u Potravlju. KSL Pegaz.', en: 'Above the village of Potravlje. Landing: a grassy field in Potravlje. KSL Pegaz.' },
+  },
+  {
+    id: 'omis', name: 'Omiš – Borak', region: 'dalmatia',
+    lat: 43.4392, lon: 16.7144, elev: 230, dirs: ['WSW', 'W'], check: true,
+    src: CCAA_TERRAIN,
+    note: { hr: 'Omiška Dinara, zaselak Borak. Sletište u Omišu. KSL Pegaz. Položaj iz dokumenta ne odgovara visini terena: provjeri točnu lokaciju starta.', en: 'Omiška Dinara, hamlet of Borak. Landing in Omiš. KSL Pegaz. The position in the document doesn’t match the terrain height: check where the launch is.' },
+  },
+  {
+    id: 'biokovo-przinovac', name: 'Biokovo – Pržinovac', region: 'dalmatia',
+    lat: 43.3019, lon: 17.0512, elev: 1300, dirs: ['S', 'SW'],
+    src: CCAA,
+    note: { hr: 'Samo za iskusne pilote: kamenit start. Sletište: Ramova (Makarska). KPJ Edel.', en: 'Experienced pilots only: rocky launch. Landing: Ramova (Makarska). KPJ Edel.' },
+  },
+  {
+    id: 'biokovo-miletin-bor', name: 'Biokovo – Miletin Bor', region: 'dalmatia',
+    lat: 43.3259, lon: 17.0069, elev: 650, dirs: ['S', 'SW'], check: true,
+    src: CCAA,
+    note: { hr: 'Samo za iskusne pilote: strm, kamenit start (sipar). Sletište: Ramova (Makarska). KPJ Edel. Položaj iz dokumenta ne odgovara visini terena: provjeri točnu lokaciju starta.', en: 'Experienced pilots only: steep, rocky launch (scree). Landing: Ramova (Makarska). KPJ Edel. The position in the document doesn’t match the terrain height: check where the launch is.' },
+  },
+  {
+    id: 'hum-vis', name: 'Hum (Vis)', region: 'dalmatia',
+    lat: 43.0358, lon: 16.1147, elev: 565, dirs: ['WNW'], check: true,
+    src: CCAA_TERRAIN,
+    note: { hr: 'Ispred crkvice Sv. Duha; na sam vrh Huma se ne smije (vojna baza). Sletište: Lokvica u Komiži. KPJ Kaleb.', en: 'In front of the chapel of Sv. Duh; the top of Hum is off limits (military base). Landing: Lokvica in Komiža. KPJ Kaleb.' },
   },
 ];

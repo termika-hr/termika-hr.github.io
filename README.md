@@ -70,6 +70,7 @@ Open http://localhost:8765.
 - **Launches:**
   - Coordinates: HR XC liga waypoints (airtribune.com), the Nubigena school's list of flying sites, and the flumen.club club station network (PJK Flumen) for ten launches added on 2026-11-20 (Plešivica, Jugovec, Korija, Grobnik – Žbelac, Duplja, Gašparac, Bjelopolje, Libinje, Poštak, Visočica).
   - Directions: on launches with a club station, the clubs' own directions from the flumen.club network (used with permission); otherwise HR XC liga, istra.hr, visitsinj.hr, lepoglava-info.hr, visitkrizevci.hr, Nubigena. Visočica: from the terrain, to be confirmed.
+  - CCAA (HACZ) Infolist "Parajedriličarstvo" (2013): approved launch sites; ten launches added from it on 2026-11-22 (Sljeme – Glistin, Mali Kalnik, Pliš, Lič, Učka – vrh, Svilaja, Omiš – Borak, Biokovo – Pržinovac and Miletin Bor, Hum on Vis) and Greda's directions (S, SW). Where it gives no direction, or its position doesn't match the terrain, the site is marked 'check'.
   - Heights of the school sites: Copernicus 90 m terrain model.
 
 Termika helps with planning. The decision to fly is made at launch.
