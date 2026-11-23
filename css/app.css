@@ -364,6 +364,10 @@ kbd { display: inline-block; min-width: 1.6em; padding: 0 6px; border: 1px solid
 .inst-result { display: flex; gap: 12px; align-items: center; margin: 0; padding: 10px 12px; border-radius: 10px; background: var(--surface-2); }
 .inst-result img { border-radius: 13px; flex: none; }
 .share-qr { width: 200px; height: 200px; max-width: 100%; display: block; margin: 0 auto; border-radius: 8px; border: 1px solid var(--line); background: #FFFFFF; }
+.nav-coords { margin: 0; font-size: 1.05rem; }
+.nav-apps .btn { text-decoration: none; }
+.pop .btn { display: inline-flex; align-items: center; gap: 5px; }
+.pop .btn svg { width: 15px; height: 15px; }
 .share-url { margin: 0; text-align: center; font: 600 1.1rem var(--f-display); letter-spacing: 0.02em; overflow-wrap: anywhere; user-select: all; }
 
 /* ---------- help + footer ---------- */

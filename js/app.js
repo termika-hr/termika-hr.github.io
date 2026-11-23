@@ -122,6 +122,7 @@ const IC = {
   edit: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16v4zM14 6l4 4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>',
   close: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>',
   share: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12M8 7l4-4 4 4M5 11v8a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  nav: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 11.2 20.5 3.5l-7.7 17-2-7.3z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>',
   pin: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s-6.5-6.2-6.5-11a6.5 6.5 0 0 1 13 0c0 4.8-6.5 11-6.5 11z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><circle cx="12" cy="10" r="2.3" fill="currentColor"/></svg>',
   plus: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>',
 };
@@ -582,6 +583,35 @@ function openShare(ctx, msg, ok) {
   if (!d.open) d.showModal();
 }
 
+// ---------- directions to a launch ----------
+// Opens the launch in a navigation app. Android's geo: link lets the phone offer every map app
+// installed (Organic Maps, OsmAnd...); iPhones open Apple Maps from its link.
+const deg = (v, pos, neg) => `${(S.lang === 'hr' ? Math.abs(v).toFixed(4).replace('.', ',') : Math.abs(v).toFixed(4))}° ${v >= 0 ? pos : neg}`;
+function navHtml(s, msg = '', ok = true) {
+  const lat = s.lat.toFixed(5), lon = s.lon.toFixed(5), q = encodeURIComponent(s.name);
+  const app = (href, label, cls = 'btn') => `<a class="${cls}" href="${href}"${href.startsWith('geo:') ? '' : ' target="_blank" rel="noopener"'}>${label}</a>`;
+  return `<div class="dlg">
+    <div class="dlg-head"><h2 id="dlg-title">${esc(t().navTitle(s.name))}</h2><button type="button" class="icon-btn" data-act="close" aria-label="${t().close}">${IC.close}</button></div>
+    <p class="nav-coords"><b class="num" id="nav-coords">${deg(s.lat, 'N', 'S')}, ${deg(s.lon, 'E', 'W')}</b>${s.elev ? ` <span class="dim">· ${Math.round(s.elev)} m</span>` : ''}</p>
+    <div class="btns nav-apps">
+      ${app(`https://www.google.com/maps/dir/?api=1&destination=${lat},${lon}`, 'Google Maps', 'btn primary')}
+      ${app(`https://waze.com/ul?ll=${lat},${lon}&navigate=yes`, 'Waze')}
+      ${app(`https://maps.apple.com/?daddr=${lat},${lon}&q=${q}`, 'Apple Maps')}
+      ${/Android/i.test(navigator.userAgent) ? app(`geo:${lat},${lon}?q=${lat},${lon}(${q})`, t().navOther) : ''}
+      <button type="button" class="btn" data-act="nav-copy">${t().navCopy}</button>
+    </div>
+    ${msg ? `<p class="${ok ? 'ok-msg' : 'err-msg'}" role="status">${msg}</p>` : ''}
+    <p class="hint" style="margin:0">${t().navNote}</p>
+  </div>`;
+}
+function openNav(s, msg, ok) {
+  form = null;
+  if (s) S.navSite = s;
+  const d = $('#dlg');
+  d.innerHTML = navHtml(S.navSite, msg, ok);
+  if (!d.open) d.showModal();
+}
+
 // ---------- list view ----------
 function bestBets() {
   if (!S.ov) return '';
@@ -871,7 +901,7 @@ function mapData() {
     return {
       id: s.id, lat: s.lat, lon: s.lon, name: s.name,
       icon: `<div class="pin st-${state}">${rose(s.dirs, '', false, s.dirsWarn)}${h && h.ws != null ? pinWind(h, s) : ''}</div>`,
-      popup: `<div class="pop"><b>${esc(s.name)}</b><span class="dim">${Math.round(s.elev)} m · ${dirsText(s.dirs)}</span><span><span class="pill st-${state}">${t().state[state]}</span> ${stars(hour === 'day' ? sum.rating : 0)}</span>${info ? `<span>${info}</span>` : ''}<a href="${hrefFor(s, di)}">${t().mapOpen} →</a></div>`,
+      popup: `<div class="pop"><b>${esc(s.name)}</b><span class="dim">${Math.round(s.elev)} m · ${dirsText(s.dirs)}</span><span><span class="pill st-${state}">${t().state[state]}</span> ${stars(hour === 'day' ? sum.rating : 0)}</span>${info ? `<span>${info}</span>` : ''}<a href="${hrefFor(s, di)}">${t().mapOpen} →</a><button type="button" class="btn small" data-act="nav" data-id="${esc(s.id)}">${IC.nav}${t().navBtn}</button></div>`,
     };
   });
   const stations = S.mapOpts.stations ? freshStations().map((s) => ({
@@ -919,6 +949,7 @@ function siteHead(site, di = 0) {
   const fav = S.favs.includes(site.id);
   const actions = [
     `<a class="btn small map-btn" href="${mapHrefFor(site, di)}">${IC.pin}${t().showOnMap}</a>`,
+    `<button type="button" class="btn small map-btn" data-act="nav">${IC.nav}${t().navBtn}</button>`,
     `<button type="button" class="icon-btn" data-act="share-site" aria-label="${t().shareForecast}" title="${t().shareForecast}">${IC.share}</button>`,
     site.point ? `<button type="button" class="btn small" data-act="add-site-at" data-lat="${site.lat.toFixed(4)}" data-lon="${site.lon.toFixed(4)}" data-elev="${site.elev}">${t().pointSave}</button>` : '',
     !site.point ? `<button type="button" class="icon-btn" data-act="fav" aria-pressed="${fav}" aria-label="${fav ? t().favRemove : t().favAdd}" title="${fav ? t().favRemove : t().favAdd}">${IC.star}</button>` : '',
@@ -1460,7 +1491,18 @@ async function handleClick(b) {
   else if (act === 'install-how') openInstallHelp();
   else if (act === 'install-hide') { store.set('installHide', Date.now() + 30 * 24 * 3600e3); render(); }
   else if (act === 'share') openShare({ url: APP_URL, title: t().share, hint: t().shareText, text: t().shareMsg, qr: true });
-  else if (act === 'share-site') {
+  else if (act === 'nav') {
+    const s = b.dataset.id ? allSites().find((x) => x.id === b.dataset.id) : currentSite();
+    if (s) openNav(s);
+  } else if (act === 'nav-copy') {
+    const s = S.navSite;
+    try { await navigator.clipboard.writeText(`${s.lat.toFixed(5)}, ${s.lon.toFixed(5)}`); openNav(null, t().navCopied, true); }
+    catch (err) {
+      openNav(null, t().copyFail, false);
+      const r = document.createRange(); r.selectNodeContents($('#nav-coords'));
+      const sel = getSelection(); sel.removeAllRanges(); sel.addRange(r);
+    }
+  } else if (act === 'share-site') {
     const s = currentSite(), r = route();
     if (s) openShare({ url: APP_URL + hrefFor(s, r.day), title: t().shareForecast, hint: t().shareForecastText, text: `${s.name} · Termika`, qr: false });
   } else if (act === 'share-send') {
