@@ -304,6 +304,7 @@ details.sounding[open] summary::before { content: '▾'; }
 details.sounding[open] summary { margin-bottom: 8px; }
 details.sounding summary .dim { font-size: 0.85rem; }
 .more-rows { margin-top: 10px; }
+.best-more { margin: 4px 0 8px; }
 .why ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
 .why li { display: flex; gap: 10px; align-items: flex-start; }
 .why li .dot { margin-top: 6px; }
@@ -465,7 +466,9 @@ dialog::backdrop { background: rgba(8, 14, 20, 0.55); }
 .chip[aria-pressed="true"] b { color: var(--bg); }
 .chip .count { font-style: normal; background: var(--go-bg); color: var(--go); border-radius: 999px; padding: 2px 6px; font-size: 0.75rem; }
 .best-day .caution { margin: 8px 0 0; display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
-.best-day .caution a { color: var(--ink); }
+.best-day .caution a { color: var(--ink); display: inline; padding: 4px 2px; }
+.best-day .caution > span { white-space: nowrap; }
+.linkbtn { background: none; border: 0; padding: 0; font: inherit; color: var(--muted); text-decoration: underline; cursor: pointer; }
 .stars { color: var(--accent); letter-spacing: 1px; font-size: 0.9rem; white-space: nowrap; }
 .stars .off { color: var(--line); }
 .kpis dd.v-ok, .kpis dd.v-warn, .kpis dd.v-bad { font-weight: 700; }

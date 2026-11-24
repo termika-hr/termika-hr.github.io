@@ -625,14 +625,16 @@ function bestBets() {
     return `<button type="button" class="chip${p.weekend ? ' wknd' : ''}" data-bestday="${i}" aria-pressed="${i === di}">${i === 0 ? t().today : i === 1 ? t().tomorrow : p.wd} <b>${p.dd}</b>${n ? `<i class="count" title="${esc(t().goCount(n))}" aria-label="${esc(t().goCount(n))}">${n}</i>` : ''}</button>`;
   }).join('');
   const rows = sites.map((s) => ({ s, sum: S.ov.days[s.id]?.[di]?.summary })).filter((x) => x.sum);
-  const go = rows.filter((x) => x.sum.state === 'go')
-    .sort((a, b) => b.sum.rating - a.sum.rating || (b.sum.window?.n || 0) - (a.sum.window?.n || 0) || b.sum.topAgl - a.sum.topAgl)
-    .slice(0, 6);
+  // The six best first; the rest of the flyable sites on request, so none is silently left out.
+  const allGo = rows.filter((x) => x.sum.state === 'go')
+    .sort((a, b) => b.sum.rating - a.sum.rating || (b.sum.window?.n || 0) - (a.sum.window?.n || 0) || b.sum.topAgl - a.sum.topAgl);
+  const go = S.bestAll ? allGo : allGo.slice(0, 6);
+  const more = allGo.length > 6 ? `<button type="button" class="btn small best-more" data-act="best-all" aria-expanded="${!!S.bestAll}">${S.bestAll ? t().bestFewer : t().bestMore(allGo.length)}</button>` : '';
   const maybe = rows.filter((x) => x.sum.state === 'maybe');
   const items = go.map(({ s, sum }) => `<li><a href="${hrefFor(s, di)}"><span class="dot st-go"></span><b>${esc(s.name)}</b>${stars(sum.rating)}<span class="meta num">${windowText(sum.window)}${sum.topAgl >= 150 ? ` · ${t().thermalsTo(m50(sum.top))}` : ''}</span></a></li>`).join('');
-  const caution = maybe.length ? `<p class="hint caution"><span class="dot st-maybe"></span> ${t().caution}: ${maybe.slice(0, 8).map(({ s }) => `<a href="${hrefFor(s, di)}">${esc(s.name)}</a>`).join(', ')}</p>` : '';
+  const caution = maybe.length ? `<p class="hint caution"><span class="dot st-maybe"></span> ${t().caution}: ${(S.bestAll ? maybe : maybe.slice(0, 8)).map(({ s }, i, arr) => `<span><a href="${hrefFor(s, di)}">${esc(s.name)}</a>${i < arr.length - 1 ? ',' : ''}</span>`).join(' ')}${!S.bestAll && maybe.length > 8 ? ` <button type="button" class="linkbtn" data-act="best-all">${t().bestMoreCaution(maybe.length - 8)}</button>` : ''}</p>` : '';
   return `<section class="best"><h2>${t().best}</h2><p class="hint">${t().bestHint}</p><div class="chips" role="group">${chips}</div>
-    <div class="best-day">${items ? `<ol>${items}</ol>` : `<p class="none">${t().noneGo}</p>`}${caution}</div></section>`;
+    <div class="best-day">${items ? `<ol>${items}</ol>${more}` : `<p class="none">${t().noneGo}</p>`}${caution}</div></section>`;
 }
 
 function matrix() {
@@ -1483,7 +1485,8 @@ async function handleClick(b) {
     evt.prompt();
     try { await evt.userChoice; } catch (err) { /* dismissed */ }
     render();
-  } else if (act === 'table-all') { S.tableAll = !S.tableAll; store.set('tableAll', S.tableAll); render(); }
+  } else if (act === 'best-all') { S.bestAll = !S.bestAll; render(); }
+  else if (act === 'table-all') { S.tableAll = !S.tableAll; store.set('tableAll', S.tableAll); render(); }
   else if (act === 'kpi-help') { S.kpiHelp = S.kpiHelp === b.dataset.k ? null : b.dataset.k; render(); }
   else if (act === 'air-all') { S.mapOpts.airAll = !S.mapOpts.airAll; store.set('mapOpts', S.mapOpts); render(); }
   else if (act === 'wind-anim') { S.mapOpts.windAnim = !windAnimOn(); store.set('mapOpts', S.mapOpts); render(); }
