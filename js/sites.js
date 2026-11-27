@@ -7,6 +7,7 @@
 // coordinates and station heights, cross-checked with the slope direction of the terrain.
 // `dirsWarn`: the clubs' marginal (yellow) sectors; with it, `dirs` are exact 22.5° sectors (see dirClass in meteo.js).
 // `check: true` marks a direction that no source states outright; confirm it with the local club.
+// `pro: true`: experienced pilots only, as the source says; the best-sites list leaves it out for students.
 
 export const REGIONS = ['north', 'istria', 'lika', 'dalmatia'];
 // HACZ (Croatian Civil Aviation Agency, CCAA) Infolist "Parajedriličarstvo", 2013: approved launch sites
@@ -229,13 +230,13 @@ export const SITES = [
   },
   {
     id: 'biokovo-przinovac', name: 'Biokovo – Pržinovac', region: 'dalmatia',
-    lat: 43.3019, lon: 17.0512, elev: 1300, dirs: ['S', 'SW'],
+    lat: 43.3019, lon: 17.0512, elev: 1300, dirs: ['S', 'SW'], pro: true,
     src: CCAA,
     note: { hr: 'Samo za iskusne pilote: kamenit start. Sletište: Ramova (Makarska). KPJ Edel.', en: 'Experienced pilots only: rocky launch. Landing: Ramova (Makarska). KPJ Edel.' },
   },
   {
     id: 'biokovo-miletin-bor', name: 'Biokovo – Miletin Bor', region: 'dalmatia',
-    lat: 43.3259, lon: 17.0069, elev: 650, dirs: ['S', 'SW'], check: true,
+    lat: 43.3259, lon: 17.0069, elev: 650, dirs: ['S', 'SW'], check: true, pro: true,
     src: CCAA,
     note: { hr: 'Samo za iskusne pilote: strm, kamenit start (sipar). Sletište: Ramova (Makarska). KPJ Edel. Položaj iz dokumenta ne odgovara visini terena: provjeri točnu lokaciju starta.', en: 'Experienced pilots only: steep, rocky launch (scree). Landing: Ramova (Makarska). KPJ Edel. The position in the document doesn’t match the terrain height: check where the launch is.' },
   },

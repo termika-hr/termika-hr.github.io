@@ -615,7 +615,8 @@ function openNav(s, msg, ok) {
 // ---------- list view ----------
 function bestBets() {
   if (!S.ov) return '';
-  const sites = allSites();
+  // Sites for experienced pilots only aren't suggested to students (they stay in the list of all sites).
+  const sites = allSites().filter((s) => !(s.pro && S.profile === 'student'));
   const first = Object.values(S.ov.days)[0] || [];
   if (!first.length) return '';
   const di = Math.min(S.bestDay, first.length - 1);
@@ -651,7 +652,7 @@ function matrix() {
       const sub = sum.state !== 'no' && sum.topAgl >= 150 ? `<i>${m50(sum.top)}</i>` : '';
       return `<a class="mcell st-${sum.state}" href="${hrefFor(s, i)}" title="${esc(tip)}" aria-label="${esc(tip)}">${main}${sub}</a>`;
     }).join('');
-    return `<div class="mrow" role="row"><a class="mname" href="${hrefFor(s)}">${rose(s.dirs, '', false, s.dirsWarn)}<span><b>${esc(s.name)}</b><small>${Math.round(s.elev)} m · ${dirsText(s.dirs)}</small></span></a>${cells}</div>`;
+    return `<div class="mrow" role="row"><a class="mname" href="${hrefFor(s)}">${rose(s.dirs, '', false, s.dirsWarn)}<span><b>${esc(s.name)}</b><small>${Math.round(s.elev)} m · ${dirsText(s.dirs)}${s.pro ? ` · ${t().proOnly}` : ''}</small></span></a>${cells}</div>`;
   };
   const groups = [];
   const favs = sites.filter((s) => S.favs.includes(s.id));
@@ -903,7 +904,7 @@ function mapData() {
     return {
       id: s.id, lat: s.lat, lon: s.lon, name: s.name,
       icon: `<div class="pin st-${state}">${rose(s.dirs, '', false, s.dirsWarn)}${h && h.ws != null ? pinWind(h, s) : ''}</div>`,
-      popup: `<div class="pop"><b>${esc(s.name)}</b><span class="dim">${Math.round(s.elev)} m · ${dirsText(s.dirs)}</span><span><span class="pill st-${state}">${t().state[state]}</span> ${stars(hour === 'day' ? sum.rating : 0)}</span>${info ? `<span>${info}</span>` : ''}<a href="${hrefFor(s, di)}">${t().mapOpen} →</a><button type="button" class="btn small" data-act="nav" data-id="${esc(s.id)}">${IC.nav}${t().navBtn}</button></div>`,
+      popup: `<div class="pop"><b>${esc(s.name)}</b><span class="dim">${Math.round(s.elev)} m · ${dirsText(s.dirs)}${s.pro ? ` · ${t().proOnly}` : ''}</span><span><span class="pill st-${state}">${t().state[state]}</span> ${stars(hour === 'day' ? sum.rating : 0)}</span>${info ? `<span>${info}</span>` : ''}<a href="${hrefFor(s, di)}">${t().mapOpen} →</a><button type="button" class="btn small" data-act="nav" data-id="${esc(s.id)}">${IC.nav}${t().navBtn}</button></div>`,
     };
   });
   const stations = S.mapOpts.stations ? freshStations().map((s) => ({

@@ -31,6 +31,7 @@ export const STR = {
     legendTitle: 'Boje',
     windowH: (a, b) => `${a}–${b} h`,
     thermalsTo: (m) => `termika do ${m} m`,
+    proOnly: 'samo za iskusne',
     noThermals: 'bez termike',
     model: 'Model',
     allSites: 'Sva mjesta',
@@ -156,7 +157,7 @@ export const STR = {
     saved: 'Mjesto spremljeno.',
     helpTitle: 'Kako Termika računa',
     help: [
-      '<b>Boje.</b> Zeleno znači da nijedno pravilo ispod nije prekršeno. Žuto znači da je nešto blizu granice. Crveno znači da postoji barem jedan razlog protiv leta. Dan je zelen ako ima barem dva zelena sata zaredom.',
+      '<b>Boje.</b> Zeleno znači da nijedno pravilo ispod nije prekršeno. Žuto znači da je nešto blizu granice. Crveno znači da postoji barem jedan razlog protiv leta. Dan je zelen ako ima barem dva zelena sata zaredom. Učenicima popis „Gdje se može letjeti” ne nudi mjesta samo za iskusne pilote.',
       '<b>Smjer vjetra</b>: na startovima s klupskim podacima zeleni smjerovi na ruži su dobri, žuti znače oprez, a vjetar iz ostalih je bočni ili leđni (isto kao u klupskoj mreži). Na ostalim startovima dobro je do 22,5° od smjera starta, a oprez do 45°. Ispod 2 km/h smjer na startu se ne gleda (tišina), ali ako 400 m iznad starta barem 3 km/h puše s leđa, start dobiva oprez; od 2 do 5 km/h jako bočni vjetar je oprez, a vjetar u leđa od 3 km/h znači ne leti. U tišini i suncu padina okrenuta od sunca dobiva oprez, jer se na njoj zrak spušta niz padinu, pa ne mogu oba starta na suprotnim stranama brda biti dobra u isto vrijeme. <b>Vjetar na startu</b> je vjetar modela na 10 m iznad tla. Modeli izglađuju planine, pa na grebenu zna puhati jače nego što piše. <b>Vjetar u zraku</b> je najjači vjetar od starta do vrha termike, a barem do 800 m iznad starta. <b>Zavjetrina</b>: ako 400 m iznad starta vjetar puše s leđa, iza grebena se stvara rotor čak i kad na startu lagano puše u lice.',
       '<b>Baza kumulusa</b> = 125 m × (temperatura − rosište) iznad starta. <b>Vrh termike</b>: zrak sa starta dižemo po suhoj adijabati (9,8 °C na km) dok ne postane hladniji od okolnog zraka. Ako prije toga dođe do baze, nastaje kumulus i vrh termike je baza. <b>Jačina termike</b> je Deardorffova brzina w*, uz pretpostavku da 30 % sunčevog zračenja grije zrak. To je gruba procjena. U retku baze <b>plavo</b> znači plavu termiku: zrak se diže, ali stane ispod baze, pa nema kumulusa koji bi pokazivali gdje je termika. <b>Bez Cu</b> znači isto, ali ispod oblačnog neba od drugih oblaka. Crtica znači da tog sata nema termike.',
       '<b>Kiša i snijeg</b>: sat u kojem model daje kišu, rosulju ili snijeg (od 0,1 mm) je crven, jer mokro krilo lakše uđe u prevučeni let. Model daje oborinu za prethodni sat, pa Termika gleda i sljedeći. Dva sata nakon što prestane su oprez: modeli često promaše kad oborina prestaje, a start i krilo su još mokri. <b>Snijeg na startu</b> (snijeg na tlu u modelu od 1 cm, ili barem 0,5 cm novog snijega u zadnjih 12 sati uz temperaturu ispod 5 °C) za učenike znači ne leti, a za ostale oprez.',
@@ -335,6 +336,7 @@ export const STR = {
     legendTitle: 'Colours',
     windowH: (a, b) => `${a}–${b}h`,
     thermalsTo: (m) => `thermals to ${m} m`,
+    proOnly: 'experienced only',
     noThermals: 'no thermals',
     model: 'Model',
     allSites: 'All sites',
@@ -460,7 +462,7 @@ export const STR = {
     saved: 'Site saved.',
     helpTitle: 'How Termika works it out',
     help: [
-      '<b>Colours.</b> Green means none of the rules below is broken. Amber means something is near a limit. Red means at least one reason not to fly. A day is green when it has at least two green hours in a row.',
+      '<b>Colours.</b> Green means none of the rules below is broken. Amber means something is near a limit. Red means at least one reason not to fly. A day is green when it has at least two green hours in a row. For students, the “Where you can fly” list leaves out sites for experienced pilots only.',
       '<b>Wind direction</b>: on launches with club data the green directions on the rose are good, yellow means caution, and wind from anywhere else is cross or behind (as in the club network). On other launches up to 22.5° from the launch direction is good and up to 45° caution. Under 2 km/h the launch direction doesn’t count (calm), but if 400 m above the launch at least 3 km/h blows from behind, the launch gets a caution; from 2 to 5 km/h a strong crosswind is a caution, and a tailwind from 3 km/h means don’t fly. In calm sunshine a slope facing away from the sun gets a caution, as air drains down it, so launches on opposite sides of a hill can’t both be good at once. <b>Launch wind</b> is the model wind 10 m above ground. Models smooth out mountains, so a ridge can be windier than shown. <b>Wind aloft</b> is the strongest wind from launch to the thermal top, and at least up to 800 m above launch. <b>Lee side</b>: if the wind 400 m above launch blows from behind, a rotor forms behind the ridge even when launch has a light headwind.',
       '<b>Cumulus base</b> = 125 m × (temperature − dew point) above launch. <b>Thermal top</b>: air from launch is lifted along the dry adiabat (9.8 °C per km) until it is colder than the air around it. If it reaches the base first, a cumulus forms and the thermal top is the base. <b>Thermal strength</b> is the Deardorff velocity w*, assuming 30% of the sunshine heats the air. Treat it as a rough estimate. In the base row, <b>blue</b> means blue thermals: the air rises but stops below the base, so no cumulus shows where the thermals are. <b>No Cu</b> means the same under an overcast sky from other clouds. A dash means no thermals that hour.',
       '<b>Rain and snow</b>: an hour in which the model gives rain, drizzle or snow (from 0.1 mm) is red, as a wet wing goes into a parachutal stall more easily. The model gives precipitation for the preceding hour, so Termika also looks at the next one. The two hours after it stops are a caution: models often miss when it ends, and the launch and wing are still wet. <b>Snow on the launch</b> (snow on the ground in the model from 1 cm, or at least 0.5 cm of new snow in the last 12 hours while it’s under 5 °C) means don’t fly for students and caution for the others.',
