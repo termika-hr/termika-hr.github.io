@@ -497,6 +497,10 @@ export function analyzeSite(parsed, site, profKey) {
   });
 }
 
+// Thermals a pilot can use: at least 150 m above launch and w* from 1 m/s (as shown, to one decimal).
+// In weaker lift the wing sinks about as fast as the air rises (a weak overcast-day "thermal" is no use).
+export const usableThermal = (a) => !!a && a.topAgl >= 150 && a.wstar >= 0.95;
+
 export function summarizeDay(hours, prof) {
   const day = hours.filter((h) => h.daylight && h.state !== 'nodata');
   if (!day.length) return { state: 'nodata', goHours: 0 };
@@ -510,8 +514,9 @@ export function summarizeDay(hours, prof) {
   }
   const goHours = day.filter((h) => h.state === 'go').length;
   const maybeHours = day.filter((h) => h.state === 'maybe').length;
-  const usable = day.filter((h) => h.state !== 'no');
-  const pick = (f) => usable.reduce((m, h) => Math.max(m, f(h) || 0), 0);
+  // Thermal figures come from the flyable hours with usable thermals.
+  const therm = day.filter((h) => h.state !== 'no' && usableThermal(h.a));
+  const pick = (f) => therm.reduce((m, h) => Math.max(m, f(h) || 0), 0);
   const state = best && best.n >= 2 ? 'go' : goHours || maybeHours >= 2 ? 'maybe' : 'no';
   // Most common reason among the no-go hours explains a red day.
   const counts = {};
@@ -519,11 +524,11 @@ export function summarizeDay(hours, prof) {
   const mainReason = Object.keys(counts).sort((a, b) => counts[b] - counts[a])[0] || null;
   return {
     state, window: best, goHours, maybeHours,
-    topAgl: pick((h) => h.a && h.a.topAgl),
-    top: pick((h) => h.a && h.a.top),
-    base: pick((h) => h.a && h.a.cu && h.a.base),
-    wstar: pick((h) => h.a && h.a.wstar),
-    cu: usable.some((h) => h.a && h.a.cu),
+    topAgl: pick((h) => h.a.topAgl),
+    top: pick((h) => h.a.top),
+    base: pick((h) => h.a.cu && h.a.base),
+    wstar: pick((h) => h.a.wstar),
+    cu: therm.some((h) => h.a.cu),
     rating: rateDay(day, best, prof),
     mainReason,
   };
@@ -531,16 +536,18 @@ export function summarizeDay(hours, prof) {
 
 // Day rating 0–5 stars, from the longest safe window: 1 star for a safe window of 2 h or more,
 // up to +2 for thermal height above launch, +1 for thermal strength, +1 for 5 or more hours
-// with usable thermals in the window, −0.5 when the wind aloft is near the limit.
+// with usable thermals in the window, −0.5 when the wind aloft is near the limit. Height and hours
+// count only usable thermals (w* from 1 m/s).
 export function rateDay(day, best, prof) {
   if (!best || best.n < 2) return 0;
   const win = day.filter((h) => h.hour >= best.from && h.hour < best.to && h.a);
   const max = (f) => win.reduce((m, h) => Math.max(m, f(h) || 0), 0);
-  const top = max((h) => h.a.topAgl), w = max((h) => h.a.wstar), air = max((h) => h.a.airMax.ws);
+  const th = win.filter((h) => usableThermal(h.a));
+  const top = th.reduce((m, h) => Math.max(m, h.a.topAgl), 0), w = max((h) => h.a.wstar), air = max((h) => h.a.airMax.ws);
   let r = 1;
   r += top >= 1200 ? 2 : top >= 700 ? 1.5 : top >= 350 ? 1 : top >= 150 ? 0.5 : 0;
   r += w >= 2 ? 1 : w >= 1.3 ? 0.5 : 0;
-  const soar = win.filter((h) => h.a.topAgl >= 150).length;
+  const soar = th.length;
   r += soar >= 5 ? 1 : soar >= 3 ? 0.5 : 0;
   if (prof && air > prof.air * 0.8) r -= 0.5;
   return Math.max(1, Math.min(5, Math.round(r)));

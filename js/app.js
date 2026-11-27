@@ -900,7 +900,7 @@ function mapData() {
     const sum = d.summary;
     const info = hour === 'day'
       ? `${windowText(sum.window)}${sum.topAgl >= 150 ? ` · ${t().thermalsTo(m50(sum.top))}` : ''}`
-      : h && h.a ? `${degLabel(h.wd, S.lang)} ${F.w(h.ws)}${h.a.topAgl >= 150 ? ` · ${t().thermalsTo(m50(h.a.top))}` : ''}` : '';
+      : h && h.a ? `${degLabel(h.wd, S.lang)} ${F.w(h.ws)}${M.usableThermal(h.a) ? ` · ${t().thermalsTo(m50(h.a.top))}` : ''}` : '';
     return {
       id: s.id, lat: s.lat, lon: s.lon, name: s.name,
       icon: `<div class="pin st-${state}">${rose(s.dirs, '', false, s.dirsWarn)}${h && h.ws != null ? pinWind(h, s) : ''}</div>`,
@@ -1116,7 +1116,8 @@ function hourlyTable(site, hours, sel) {
     ['air', (h) => (h.a ? w(h.a.airMax.ws, h.a.airMax.wd, lim(h.a.airMax.ws, p.air)) : '–')],
     ['l850', (h) => (h.a?.l850 ? w(h.a.l850.ws, h.a.l850.wd, 'dim') : '–')],
     ['l700', (h) => (h.a?.l700 ? w(h.a.l700.ws, h.a.l700.wd, 'dim') : '–')],
-    ['top', (h) => (h.a && h.a.topAgl >= 150 ? m50(h.a.top) : '<span class="dim">–</span>'), 'sep'],
+    // A top with thermals under 1 m/s is grey: the summary and the list don't count it.
+    ['top', (h) => (!h.a || h.a.topAgl < 150 ? '<span class="dim">–</span>' : M.usableThermal(h.a) ? m50(h.a.top) : `<span class="dim" title="${esc(t().weakTip)}">${m50(h.a.top)}</span>`), 'sep'],
     // Cumulus base; "blue" only when there are thermals without cumulus, "no Cu" under an overcast sky.
     ['base', (h) => (!h.a ? '–' : h.a.cu ? m50(h.a.base) : h.a.topAgl < 150 ? '<span class="dim">–</span>'
       : `<span class="dim" title="${esc(t().blueTip)}">${(h.cc ?? 0) >= 80 ? t().noCuShort : t().blueShort}</span>`)],
