@@ -6,6 +6,7 @@ const SURFACE_VARS = [
   'temperature_2m', 'dew_point_2m', 'wind_speed_10m', 'wind_direction_10m', 'wind_gusts_10m',
   'cape', 'shortwave_radiation', 'cloud_cover', 'cloud_cover_low',
   'precipitation', 'precipitation_probability', 'weather_code', 'visibility',
+  'snowfall', 'snow_depth',
 ];
 
 // Ordered from finest to coarsest grid. `days` = how far ahead the model reaches. `fine` / `then`:
@@ -29,8 +30,9 @@ export const MODELS = {
 };
 
 // Limits per pilot level. Wind in km/h. `custom` is replaced by the user's own limits (Settings).
+// `snowNoGo`: snow lying on the launch rules the hour out (for the others it's a caution).
 export const PROFILES = {
-  student: { wind: 15, gust: 25, spread: 15, air: 25 },
+  student: { wind: 15, gust: 25, spread: 15, air: 25, snowNoGo: true },
   pilot: { wind: 22, gust: 32, spread: 18, air: 35 },
   custom: { wind: 18, gust: 28, spread: 15, air: 30 },
 };
@@ -257,6 +259,7 @@ export function parseLocation(loc, model) {
       cc: cols.cloud_cover[i], ccl: cols.cloud_cover_low[i],
       pr: cols.precipitation[i], pp: cols.precipitation_probability[i],
       code: cols.weather_code[i], vis: cols.visibility[i],
+      sf: cols.snowfall[i], sd: cols.snow_depth[i],
       levels,
     };
     if (MODELS[model]?.ownCape) rec.cape = parcelCape(rec, loc.elevation ?? levels[0]?.z ?? 0);
@@ -365,16 +368,63 @@ export function conditionsAt(h, z, site) {
 const wet = (h) => (h.pr ?? 0) >= 0.1 || (h.code ?? 0) >= 51;
 export const isFog = (h) => h.code === 45 || h.code === 48 || (h.vis != null && h.vis < 1000 && !wet(h));
 
-export function scoreHour(h, a, site, prof, daylight) {
+const SNOW_CODES = [71, 73, 75, 77, 85, 86];
+// Snowfall of the preceding hour in cm: the model's own figure, else precipitation its weather code
+// calls snow, else (no code either, as in ALADIN-SI) precipitation at 1 °C or colder. 1 mm ≈ 0.7 cm.
+function snowOf(h) {
+  if (h.sf != null) return h.sf;
+  const pr = h.pr ?? 0;
+  if (!pr) return 0;
+  if (h.code != null) return SNOW_CODES.includes(h.code) ? pr * 0.7 : 0;
+  return h.T != null && h.T <= 1 ? pr * 0.7 : 0;
+}
+// The record's precipitation (preceding hour) is snow.
+export const isSnow = (h) => SNOW_CODES.includes(h.code) || snowOf(h) > 0;
+const stormy = (h, a) => (h.code ?? 0) >= 95 || (h.cape ?? 0) >= 1500 || !!(a && a.cu && a.cloudTop >= 5000);
+
+// Rain, snow and thunderstorms around every hour of a model run, and snow probably lying on the launch.
+// Open-Meteo gives precipitation as the sum of the preceding hour, so the hour from h to h+1 is in the
+// next record: an hour is wet when its own record or the next one is. The two hours after rain or snow
+// stops are a caution: models often miss when it ends, and the launch and the wing are still wet.
+// Thunderstorm risk an hour or two before or an hour after is a caution too. Snow on the launch: the
+// model's snow depth from 1 cm, or at least 0.5 cm of new snow in the last 12 hours while it's under
+// 5 °C (some models melt thin wet snow at once, others give no depth).
+export function weatherContext(hours, an) {
+  const n = hours.length;
+  const ok = (k) => k >= 0 && k < n;
+  const wetRec = hours.map(wet);
+  const snowRec = hours.map(isSnow);
+  const stormRec = hours.map((h, i) => stormy(h, an[i]));
+  return hours.map((h, i) => {
+    const recs = [i, i + 1].filter((k) => ok(k) && wetRec[k]);
+    let fallen = 0;
+    for (let k = Math.max(0, i - 11); k <= i; k++) fallen += snowOf(hours[k]);
+    return {
+      wet: recs.length > 0,
+      snow: recs.some((k) => snowRec[k]),
+      pr: Math.max(0, ...recs.map((k) => hours[k].pr ?? 0)),
+      after: [i - 1, i - 2].some((k) => ok(k) && wetRec[k]),
+      stormNear: [i - 2, i - 1, i + 1].some((k) => ok(k) && stormRec[k]),
+      lying: (h.sd ?? 0) >= 0.01 || (fallen >= 0.5 && h.T != null && h.T < 5), // depth in m, snowfall in cm
+    };
+  });
+}
+
+export function scoreHour(h, a, site, prof, daylight, c = weatherContext([h], [a])[0]) {
   if (!a) return { state: 'nodata', reasons: [] };
   if (!daylight) return { state: 'night', reasons: [] };
   const r = [];
   const add = (sev, key, val) => r.push({ sev, key, val });
 
+  // Any rain or snow in the hour rules it out: it soaks the wing, and a wet wing goes into a
+  // parachutal stall more easily.
   if (h.code >= 95) add(2, 'thunder');
-  if ([71, 73, 75, 77, 85, 86].includes(h.code)) add(2, 'snow');
-  if (h.pr >= 0.5) add(2, 'rain', h.pr);
-  else if (h.pr >= 0.1 || (h.pp ?? 0) >= 60) add(1, 'showers', h.pp);
+  if (c.wet) add(2, c.snow ? 'snow' : 'rain', c.pr >= 0.1 ? c.pr : null);
+  else {
+    if ((h.pp ?? 0) >= 60) add(1, 'showers', h.pp);
+    if (c.after) add(1, 'afterPrecip');
+    if (c.lying) add(prof.snowNoGo ? 2 : 1, 'snowGround');
+  }
 
   if (h.ws > prof.wind) add(2, 'wind', h.ws);
   else if (h.ws > prof.wind * 0.8) add(1, 'windHigh', h.ws);
@@ -411,7 +461,10 @@ export function scoreHour(h, a, site, prof, daylight) {
   else if (h.vis != null && h.vis < 1500) add(2, 'vis', h.vis);
   else if (h.vis != null && h.vis < 5000 && !wet(h)) add(1, 'visLow', h.vis);
   if ((a.cu && a.cloudTop >= 5000) || (h.cape ?? 0) >= 1500) add(2, 'storm', h.cape);
-  else if ((h.cape ?? 0) >= 500 || (a.cu && a.cloudTop - a.base >= 2500)) add(1, 'overdev', h.cape);
+  else {
+    if ((h.cape ?? 0) >= 500 || (a.cu && a.cloudTop - a.base >= 2500)) add(1, 'overdev', h.cape);
+    if (c.stormNear) add(1, 'stormNear');
+  }
 
   r.sort((x, y) => y.sev - x.sev);
   const worst = r.length ? r[0].sev : 0;
@@ -426,18 +479,20 @@ function minutes(iso) { // "2026-11-18T07:05" -> minutes after midnight
 // Full analysis of one location for one model: days with scored hours.
 export function analyzeSite(parsed, site, profKey) {
   const prof = PROFILES[profKey] || PROFILES.student;
+  // The whole run at once: an hour's rating also depends on the hours around it.
+  const an = parsed.hours.map((h) => analyzeHour(h, site));
+  const ctx = weatherContext(parsed.hours, an);
   return parsed.days.map((day) => {
     const rise = day.sunrise ? minutes(day.sunrise) + 30 : 7 * 60;
     const set = day.sunset ? minutes(day.sunset) - 15 : 18 * 60;
-    const hours = parsed.hours
-      .filter((h) => h.time.startsWith(day.date))
-      .map((h) => {
-        const m = minutes(h.time);
-        const daylight = m >= rise && m <= set;
-        const a = analyzeHour(h, site);
-        const s = scoreHour(h, a, site, prof, daylight);
-        return { ...h, hour: m / 60, a, ...s, daylight };
-      });
+    const hours = [];
+    parsed.hours.forEach((h, i) => {
+      if (!h.time.startsWith(day.date)) return;
+      const m = minutes(h.time);
+      const daylight = m >= rise && m <= set;
+      const s = scoreHour(h, an[i], site, prof, daylight, ctx[i]);
+      hours.push({ ...h, hour: m / 60, a: an[i], ...s, daylight });
+    });
     return { ...day, hours, summary: summarizeDay(hours, prof) };
   });
 }
@@ -549,7 +604,7 @@ export function ensembleProb(json, site, prof) {
       const pr = col('precipitation', m)[i], w850 = col('wind_speed_850hPa', m)[i];
       let pass = ws <= prof.wind;
       if (pass && g != null) pass = g <= prof.gust && g - ws <= prof.spread;
-      if (pass && pr != null) pass = pr < 0.5;
+      if (pass && pr != null) pass = pr < 0.1;
       // 850 hPa (about 1500 m) is in the flying layer only when the launch is high enough.
       if (pass && w850 != null && site.elev >= 400) pass = w850 <= prof.air;
       if (pass && wd != null) { const di = dirIssue(ws, wd, site); pass = !di || di[0] < 2; }

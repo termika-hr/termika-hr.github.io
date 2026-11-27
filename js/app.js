@@ -1121,7 +1121,8 @@ function hourlyTable(site, hours, sel) {
       : `<span class="dim" title="${esc(t().blueTip)}">${(h.cc ?? 0) >= 80 ? t().noCuShort : t().blueShort}</span>`)],
     ['wstar', (h) => (h.a && h.a.wstar > 0.2 ? dec1(h.a.wstar) : '<span class="dim">–</span>')],
     ['cloud', (h) => (h.cc == null ? '–' : `${h.cc}<span class="dim"> (${h.ccl ?? '–'})</span>`), 'sep'],
-    ['rain', (h) => (h.pr > 0 ? `<span class="${h.pr >= 0.5 ? 'v-bad' : 'v-warn'}">${F.mm(h.pr)}</span>` : '<span class="dim">–</span>')],
+    // Any rain or snow rules the hour out; ❄ marks snow. The figure is for the hour before.
+    ['rain', (h) => (h.pr > 0 ? `<span class="v-bad">${M.isSnow(h) ? '❄\u202f' : ''}${F.mm(h.pr)}</span>` : '<span class="dim">–</span>')],
     ['vis', (h) => visCell(h)],
     ['cape', (h) => (h.cape >= 50 ? `<span class="${h.cape >= 1500 ? 'v-bad' : h.cape >= 500 ? 'v-warn' : ''}">${Math.round(h.cape)}</span>` : '<span class="dim">–</span>')],
     ['temp', (h) => (h.T == null ? '–' : Math.round(h.T))],
