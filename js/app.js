@@ -520,7 +520,7 @@ function header(r) {
 }
 
 function footer() {
-  return `<footer class="foot"><p class="disc">${t().disclaimer}</p><p><button type="button" class="btn small" data-act="share">${t().share}</button></p><details class="sources"><summary>${t().sourcesTitle}</summary><p>${t().attribution}</p></details></footer>`;
+  return `<footer class="foot"><p class="disc">${t().disclaimer}</p><p class="disc">${t().privacy}</p><p><button type="button" class="btn small" data-act="share">${t().share}</button></p><details class="sources"><summary>${t().sourcesTitle}</summary><p>${t().attribution}</p></details></footer>`;
 }
 
 // ---------- install + share ----------
@@ -1614,6 +1614,29 @@ document.addEventListener('submit', (e) => {
 
 $('#dlg').addEventListener('close', () => { form = null; S.shareOpen = false; });
 
+// ---------- visit counter ----------
+// One small anonymous ping per page view to Termika's own worker (worker/src/stats.js), so the author
+// can see roughly how many people use Termika. No cookies and nothing stored on the phone; the worker
+// keeps no IP address. Nothing is sent when the browser asks sites not to track (Do Not Track, Global
+// Privacy Control), nor from anywhere but termika-hr.github.io, so testing doesn't count.
+const HIT_URL = 'https://termika-obs.termika.workers.dev/hit';
+let lastView = null, refSent = false;
+function countView(r) {
+  if (location.origin !== new URL(APP_URL).origin || !navigator.sendBeacon) return;
+  if (navigator.doNotTrack === '1' || window.doNotTrack === '1' || navigator.globalPrivacyControl === true) return;
+  const v = r.point ? 'point' : r.view;
+  const s = v === 'site' ? findSite(r.site) : null;
+  const site = !s ? '' : s.custom ? 'custom' : s.id; // a pilot's own site counts only as "own site"
+  if (v + '|' + site === lastView) return; // the same page again (another day of the same launch)
+  lastView = v + '|' + site;
+  let ref = '';
+  if (!refSent) { // where the visitor came from: only the site's host name, once per visit
+    refSent = true;
+    try { const h = document.referrer ? new URL(document.referrer).hostname : ''; if (h !== location.hostname) ref = h; } catch (e) { /* none */ }
+  }
+  try { navigator.sendBeacon(HIT_URL, JSON.stringify({ v, s: site, l: S.lang, m: isStandalone() ? 'app' : 'web', r: ref })); } catch (e) { /* not counted */ }
+}
+
 // ---------- render ----------
 function applyTheme() {
   const root = document.documentElement;
@@ -1649,6 +1672,7 @@ function render() {
 function onRoute() {
   S.hour = null; S.keepScroll = false;
   const r = route();
+  countView(r);
   const sid = r.point ? 'pt:' + r.point.key : r.site || null;
   if (sid !== S.lastSite) { S.dmodel = null; S.lastSite = sid; }
   if (r.view === 'map') S.mapDay = r.day || S.mapDay;

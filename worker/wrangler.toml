@@ -10,3 +10,9 @@ crons = ["*/10 * * * *"]
 [[kv_namespaces]]
 binding = "OBS"
 id = "04631b96d9c54188ba76885284ae4d14"
+
+# Anonymous visit counts (src/stats.js; tables in schema.sql). EU jurisdiction: the data stays in the EU.
+[[d1_databases]]
+binding = "STATS"
+database_name = "termika-stats"
+database_id = "3fa9f72f-75d4-42ad-a5bb-951546f03fb6"

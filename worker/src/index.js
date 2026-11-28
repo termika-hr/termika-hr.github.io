@@ -7,6 +7,10 @@
 //
 // Sources: DHMZ (Izvor: DHMZ, Open Licence RH), METAR via NOAA AWC (public domain), ARSO (Vir:
 // ARSO), OpenWindMap (Community License: credit the OpenWindMap contributors with a link).
+//
+// It also counts visits, anonymously (POST /hit from the app, GET /stats?k=… for the author): see stats.js.
+
+import { recordHit, statsPage, pruneStats } from './stats.js';
 
 const UA = 'termika-obs/1.0 (+https://termika-hr.github.io/)';
 const DHMZ_URL = 'https://vrijeme.hr/hrvatska_n.xml';
@@ -155,17 +159,31 @@ async function nudgeGitHub(env, when) {
 
 const HEADERS = { 'content-type': 'application/json; charset=utf-8', 'access-control-allow-origin': '*', 'cache-control': 'public, max-age=120', 'x-content-type-options': 'nosniff' };
 const TEXT = { 'content-type': 'text/plain; charset=utf-8', 'x-content-type-options': 'nosniff' };
+// The app sends /hit with navigator.sendBeacon; the answer is empty, but a CORS header keeps the console quiet.
+const HIT_HEADERS = { 'access-control-allow-origin': 'https://termika-hr.github.io', 'access-control-allow-credentials': 'true', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' };
 
 export default {
   async scheduled(event, env, ctx) {
-    ctx.waitUntil(Promise.allSettled([refresh(env), nudgeGitHub(env, event.scheduledTime)]));
+    ctx.waitUntil(Promise.allSettled([refresh(env), nudgeGitHub(env, event.scheduledTime), pruneStats(env, event.scheduledTime)]));
   },
-  // Read-only: GET /obs.json returns what the cron last stored. A request never reads the sources
-  // itself, so calling the worker over and over can't make it flood DHMZ, NOAA, ARSO or
-  // OpenWindMap. Before the first cron run there is nothing yet (503), and the app then uses the
-  // copy GitHub publishes.
-  async fetch(request, env) {
+  // GET /obs.json returns what the cron last stored. A request never reads the sources itself, so
+  // calling the worker over and over can't make it flood DHMZ, NOAA, ARSO or OpenWindMap. Before
+  // the first cron run there is nothing yet (503), and the app then uses the copy GitHub publishes.
+  // POST /hit only adds one to the anonymous counts; GET /stats needs the secret key (stats.js).
+  async fetch(request, env, ctx) {
     const url = new URL(request.url);
+    if (url.pathname === '/hit') {
+      if (request.method !== 'POST') return new Response('Only POST\n', { status: 405, headers: { ...TEXT, allow: 'POST' } });
+      if (+(request.headers.get('content-length') || 0) > 1000) return new Response(null, { status: 413, headers: HIT_HEADERS });
+      const text = await request.text().catch(() => '');
+      // Answer at once; the counting runs after, and a failure there never reaches the visitor.
+      ctx.waitUntil(recordHit(request, env, text).catch((e) => console.log('hit not counted:', String(e).slice(0, 200))));
+      return new Response(null, { status: 204, headers: HIT_HEADERS });
+    }
+    if (url.pathname === '/stats') {
+      if (request.method !== 'GET') return new Response('Only GET\n', { status: 405, headers: { ...TEXT, allow: 'GET' } });
+      return statsPage(request, env, url);
+    }
     if (url.pathname !== '/obs.json') return new Response('Termika stations: /obs.json\n', { status: 404, headers: TEXT });
     if (request.method !== 'GET' && request.method !== 'HEAD') {
       return new Response('Only GET\n', { status: 405, headers: { ...TEXT, allow: 'GET, HEAD' } });
