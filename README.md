@@ -73,6 +73,7 @@ Open http://localhost:8765.
 - **Launches:**
   - Coordinates: HR XC liga waypoints (airtribune.com), the Nubigena school's list of flying sites, and the flumen.club club station network (PJK Flumen) for ten launches added on 2026-11-20 (Plešivica, Jugovec, Korija, Grobnik – Žbelac, Duplja, Gašparac, Bjelopolje, Libinje, Poštak, Visočica).
   - Directions: on launches with a club station, the clubs' own directions from the flumen.club network (used with permission); otherwise HR XC liga, istra.hr, visitsinj.hr, lepoglava-info.hr, visitkrizevci.hr, Nubigena. Visočica: from the terrain, to be confirmed.
+  - [ZK Aerotika](https://www.zkaerotika.hr/) (Zagreb) lists good (green) and marginal (yellow) directions for eight launches on its Meteo page. Compared on 2026-11-28, they match Termika's for Ravna gora (both launches), Bjelopolje, Tribalj and Gašparac, and those site pages cite it. They differ for Japetić, Kalnik and Ivanščica, which keep the directions of the club whose station is on the launch. Its "Buzet" names no launch.
   - CCAA (HACZ) Infolist "Parajedriličarstvo" (2013): approved launch sites; ten launches added from it on 2026-11-22 (Sljeme – Glistin, Mali Kalnik, Pliš, Lič, Učka – vrh, Svilaja, Omiš – Borak, Biokovo – Pržinovac and Miletin Bor, Hum on Vis) and Greda's directions (S, SW). Where it gives no direction, or its position doesn't match the terrain, the site is marked 'check'.
   - Heights of the school sites: Copernicus 90 m terrain model.
 

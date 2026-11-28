@@ -16,6 +16,12 @@ export const REGIONS = ['north', 'istria', 'lika', 'dalmatia'];
 const CCAA = { hr: 'HACZ (CCAA) Infolist Parajedriličarstvo, 2013.', en: 'CCAA Infolist Paragliding, 2013' };
 const CCAA_TERRAIN = { hr: 'HACZ (CCAA) Infolist Parajedriličarstvo, 2013.; smjer iz modela terena', en: 'CCAA Infolist Paragliding, 2013; direction from a terrain model' };
 const CLUB = (who) => ({ hr: `klupska mreža flumen.club (${who})`, en: `club network flumen.club (${who})` });
+// ZK Aerotika (Zagreb) lists the good (green) and marginal (yellow) directions of eight launches on
+// zkaerotika.hr/meteorologija/meteo, in 8 points. Compared 2026-11-28: the same as Termika's for Ravna gora
+// (both launches), Bjelopolje, Tribalj and Gašparac. It differs for Japetić (S, SW / SE), Kalnik (S, SW / SE)
+// and Ivanščica (NE / N, E); those keep the directions of the club whose station is on the launch.
+// Its "Buzet" (SW, S, SE / W) names no launch, so neither Buzet launch cites it.
+const AEROTIKA = (src) => ({ hr: `${src.hr}; iste smjerove navodi i ZK Aerotika`, en: `${src.en}; ZK Aerotika gives the same directions` });
 const WITH_CLUB = (base, who) => ({ hr: `${base.hr ?? base}; smjerovi: klupska mreža flumen.club (${who})`, en: `${base.en ?? base}; directions: club network flumen.club (${who})` });
 
 // Nubigena school sites (`school: true`): coordinates from the school's list of flying sites.
@@ -65,13 +71,13 @@ export const SITES = [
   {
     id: 'ravna-gora-jug', name: 'Ravna gora – jug', region: 'north',
     lat: 46.2710, lon: 15.9842, elev: 660, dirs: ['S', 'SSW', 'SW'], dirsWarn: ['SSE', 'WSW'],
-    src: WITH_CLUB('HR XC liga, lepoglava-info.hr', 'KPJ Let Ivanec'),
+    src: AEROTIKA(WITH_CLUB('HR XC liga, lepoglava-info.hr', 'KPJ Let Ivanec')),
     note: { hr: 'Južni start, prema Trakošćanu. Klub „Let” Ivanec.', en: 'South launch, facing Trakošćan. Club “Let”, Ivanec.' },
   },
   {
     id: 'ravna-gora-sjever', name: 'Ravna gora – sjever', region: 'north',
     lat: 46.2830, lon: 16.0094, elev: 620, dirs: ['N', 'NNW', 'NW'], dirsWarn: ['NNE', 'WNW'],
-    src: WITH_CLUB('HR XC liga, lepoglava-info.hr', 'KPJ Let Ivanec'),
+    src: AEROTIKA(WITH_CLUB('HR XC liga, lepoglava-info.hr', 'KPJ Let Ivanec')),
     note: { hr: 'Sjeverni start, prema Višnjici. KSL „Kolibri”.', en: 'North launch, facing Višnjica. Club “Kolibri”.' },
   },
   {
@@ -98,7 +104,7 @@ export const SITES = [
   {
     id: 'tribalj', name: 'Tribalj', region: 'istria', school: true,
     lat: 45.2397, lon: 14.6831, elev: 773, dirs: ['S', 'SSW', 'SW'], dirsWarn: ['SE', 'SSE', 'WSW', 'W'],
-    src: WITH_CLUB('HR XC liga', 'PJK Flumen'),
+    src: AEROTIKA(WITH_CLUB('HR XC liga', 'PJK Flumen')),
   },
   {
     id: 'zavoj', name: 'Buzet – Zavoj', region: 'istria',
@@ -183,12 +189,12 @@ export const SITES = [
   {
     id: 'gasparac', name: 'Gašparac', region: 'lika',
     lat: 44.8164, lon: 15.2911, elev: 690, dirs: ['NNE', 'NE'], dirsWarn: ['N', 'ENE', 'NW', 'NNW'],
-    src: CLUB('PK Leteći medvjedići'),
+    src: AEROTIKA(CLUB('PK Leteći medvjedići')),
   },
   {
     id: 'bjelopolje', name: 'Bjelopolje', region: 'lika',
     lat: 44.7047, lon: 15.8197, elev: 1156, dirs: ['SW', 'WSW'], dirsWarn: ['SSW', 'W'],
-    src: CLUB('PK Leteći medvjedići'),
+    src: AEROTIKA(CLUB('PK Leteći medvjedići')),
   },
   {
     id: 'libinje', name: 'Libinje', region: 'lika',
