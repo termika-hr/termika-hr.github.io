@@ -1,7 +1,9 @@
-// Termika — map view. Leaflet is loaded from unpkg the first time the map opens.
+// Termika — map view. Leaflet is loaded the first time the map opens.
 // The map element is created once and moved into each new page render, so zoom and position survive.
 
-const LEAFLET = 'https://unpkg.com/leaflet@1.9.4/dist/';
+// Leaflet 1.9.4, copied unchanged from the npm package (vendor/leaflet, checked against npm's
+// sha512), so no outside server can change the code that runs inside Termika.
+const LEAFLET = 'vendor/leaflet/';
 let loading = null;
 let map = null, el = null, current = null, fitted = false;
 let baseKey = null, kk7Key = null, focusKey = null, airKey = null;

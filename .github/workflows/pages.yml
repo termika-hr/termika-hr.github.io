@@ -15,10 +15,9 @@ on:
     - cron: '4,19,34,49 * * * *'
   workflow_dispatch:
 
+# Nothing here may write to the repository. Only the deploy job may publish to Pages.
 permissions:
   contents: read
-  pages: write
-  id-token: write
 
 concurrency:
   group: pages
@@ -27,8 +26,16 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
+    # A source that answers very slowly must not hold up the following runs for hours.
+    timeout-minutes: 25
+    permissions:
+      contents: read
+    # Actions are pinned to a full commit, so a moved tag can't swap in other code
+    # (Dependabot proposes updates, see .github/dependabot.yml).
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: Keep the last published data in case a source is unreachable
         run: |
           mkdir -p data/wind data/ov
@@ -53,17 +60,21 @@ jobs:
       - name: 'Live stations (source: DHMZ; METAR: NOAA)'
         continue-on-error: true
         run: python3 tools/obs.py
-      - uses: actions/configure-pages@v6
-      - uses: actions/upload-pages-artifact@v5
+      # (No configure-pages: it only reports site details that a site without a build step doesn't use.)
+      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         with:
           path: .
 
   deploy:
     needs: build
     runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - id: deployment
-        uses: actions/deploy-pages@v5
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

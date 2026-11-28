@@ -53,10 +53,13 @@ Open http://localhost:8765.
 - `js/sites.js`: built-in launches with sources; `check: true` = direction not confirmed by a source
 - `js/app.js`: interface (list, map, site page, settings, sharing)
 - `js/map.js`: Leaflet map, loaded on first use
+- `js/theme.js`: applies the saved light/dark theme before the page paints
+- `vendor/leaflet/`: Leaflet 1.9.4, unchanged from the npm package (BSD-2-Clause, see its `LICENSE`)
 - `js/i18n.js`: Croatian and English text
 - `tools/`: data scripts for GitHub Actions (Python standard library only)
 - `sw.js`, `manifest.webmanifest`: offline support and home-screen install
 - `fonts/`: Barlow and Barlow Condensed (SIL Open Font License, see `fonts/OFL.txt`)
+- `SECURITY.md`: how Termika is protected and how to report a security problem
 
 ## Data and sources
 

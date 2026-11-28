@@ -2,6 +2,10 @@
 <html lang="hr">
 <head>
 <meta charset="utf-8">
+<!-- Only Termika's own scripts may run, and the page talks only to the services it uses. If text
+     from a data source (a station or airspace name) ever slipped through as HTML, the browser
+     still wouldn't run it or send data elsewhere. Add any new data or tile server here. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://*.tile.opentopomap.org https://tile.openstreetmap.org https://thermal.kk7.ch; connect-src 'self' https://api.open-meteo.com https://ensemble-api.open-meteo.com https://termika-obs.termika.workers.dev https://flumen.club; font-src 'self'; object-src 'none'; frame-src 'none'; base-uri 'self'; form-action 'self'">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Termika</title>
 <meta name="description" content="Prognoza za paragliding u Hrvatskoj: vjetar na startu, baza, vrh termike i rizik grmljavine za svako startno mjesto.">
@@ -9,10 +13,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
-<script>
-  // Apply a saved light/dark choice before the page paints, so it doesn't flash.
-  try { var th = JSON.parse(localStorage.getItem('termika:theme')); if (th === 'light' || th === 'dark') document.documentElement.dataset.theme = th; } catch (e) {}
-</script>
+<script src="js/theme.js"></script>
 <link rel="stylesheet" href="css/fonts.css">
 <link rel="stylesheet" href="css/app.css">
 </head>

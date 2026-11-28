@@ -153,18 +153,26 @@ async function nudgeGitHub(env, when) {
   console.log(res.ok ? 'GitHub workflow dispatched' : `GitHub dispatch failed ${res.status} ${(await res.text()).slice(0, 200)}`);
 }
 
-const HEADERS = { 'content-type': 'application/json; charset=utf-8', 'access-control-allow-origin': '*', 'cache-control': 'public, max-age=120' };
+const HEADERS = { 'content-type': 'application/json; charset=utf-8', 'access-control-allow-origin': '*', 'cache-control': 'public, max-age=120', 'x-content-type-options': 'nosniff' };
+const TEXT = { 'content-type': 'text/plain; charset=utf-8', 'x-content-type-options': 'nosniff' };
 
 export default {
   async scheduled(event, env, ctx) {
     ctx.waitUntil(Promise.allSettled([refresh(env), nudgeGitHub(env, event.scheduledTime)]));
   },
+  // Read-only: GET /obs.json returns what the cron last stored. A request never reads the sources
+  // itself, so calling the worker over and over can't make it flood DHMZ, NOAA, ARSO or
+  // OpenWindMap. Before the first cron run there is nothing yet (503), and the app then uses the
+  // copy GitHub publishes.
   async fetch(request, env) {
     const url = new URL(request.url);
-    if (url.pathname !== '/obs.json') return new Response('Termika stations: /obs.json\n', { status: 404 });
-    let body = await env.OBS.get('obs');
-    if (!body) body = JSON.stringify(await refresh(env));
-    return new Response(body, { headers: HEADERS });
+    if (url.pathname !== '/obs.json') return new Response('Termika stations: /obs.json\n', { status: 404, headers: TEXT });
+    if (request.method !== 'GET' && request.method !== 'HEAD') {
+      return new Response('Only GET\n', { status: 405, headers: { ...TEXT, allow: 'GET, HEAD' } });
+    }
+    const body = await env.OBS.get('obs');
+    if (!body) return new Response('{"error":"no data yet"}\n', { status: 503, headers: { ...HEADERS, 'cache-control': 'no-store' } });
+    return new Response(request.method === 'HEAD' ? null : body, { headers: HEADERS });
   },
 };
 

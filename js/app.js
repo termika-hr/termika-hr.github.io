@@ -6,7 +6,11 @@ import { showMap, WIND_COLORS, AIR_COLORS } from './map.js';
 import { fetchClubStations, CLUB_STATIONS } from './clubstations.js';
 
 const $ = (s, el = document) => el.querySelector(s);
+// Every text that comes from outside Termika (names from stations, airspace, the pilot's own
+// sites) goes through esc() before it is put into the page, so it can only ever show as text.
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+// Links built from data: only plain https addresses, never javascript: or the like.
+const httpsUrl = (u, fallback) => (/^https:\/\/[^\s"'<>]+$/.test(String(u ?? '')) ? u : fallback);
 // Forecasts are kept for an hour: the models update every 1–6 hours, and Open-Meteo's free tier
 // allows a limited number of requests per day for each internet connection.
 // Forecasts are kept 2 hours: the models themselves update every 3-6 hours.
@@ -159,7 +163,7 @@ function modelLong(k) {
   if (m.fine) return `${m.org} · ${t().seamless(dec(m.res), m.fine, dec(m.then))}`;
   return `${m.org} · ${dec(m.res)}${m.days < 7 ? ` · ${m.days} ${t().days}` : ''}`;
 }
-const dirsText = (dirs) => (dirs || []).map((d) => dirLabel(d, S.lang)).join(', ');
+const dirsText = (dirs) => (dirs || []).map((d) => esc(dirLabel(d, S.lang))).join(', ');
 
 // ---------- routing ----------
 // #view=map · #site=<id>&day=<n> · #point=<lat>,<lon>&day=<n> · empty = list
@@ -367,7 +371,7 @@ function limitText(label, m) {
 function airRow(f) {
   const p = f.properties, c = AIR_COLORS[p.type] || '#64748b';
   const badge = (p.types || [p.type]).join('/');
-  return `<li${p.cond ? ' class="cond"' : ''}><span class="air-badge" style="border-color:${c};color:${c}">${esc(badge)}${p.cls ? ' ' + p.cls : ''}</span><span><b>${esc(p.name)}</b><small>${limitText(p.lower, p.lowerM)} – ${limitText(p.upper, p.upperM)}</small>${p.cond ? `<small class="air-cond">${t().airCond}</small>` : ''}</span></li>`;
+  return `<li${p.cond ? ' class="cond"' : ''}><span class="air-badge" style="border-color:${c};color:${c}">${esc(badge)}${p.cls ? ' ' + esc(p.cls) : ''}</span><span><b>${esc(p.name)}</b><small>${limitText(p.lower, p.lowerM)} – ${limitText(p.upper, p.upperM)}</small>${p.cond ? `<small class="air-cond">${t().airCond}</small>` : ''}</span></li>`;
 }
 // compact (map popup): bookable areas are summed up in one line unless they are shown on the map.
 function airList(lat, lon, compact) {
@@ -872,8 +876,8 @@ function obsLateNote() {
 
 // OpenWindMap asks for a visible credit with a link wherever its data is shown.
 function srcLabel(s) {
-  if (s.src === 'club') return `<a href="${s.url}" target="_blank" rel="noopener">${esc(s.org || 'flumen.club')}</a>`;
-  return s.src === 'OpenWindMap' ? '<a href="https://www.openwindmap.org" target="_blank" rel="noopener">OpenWindMap</a>' : s.src;
+  if (s.src === 'club') return `<a href="${esc(httpsUrl(s.url, 'https://flumen.club/'))}" target="_blank" rel="noopener">${esc(s.org || 'flumen.club')}</a>`;
+  return s.src === 'OpenWindMap' ? '<a href="https://www.openwindmap.org" target="_blank" rel="noopener">OpenWindMap</a>' : esc(s.src);
 }
 
 function stationWind(s) {
@@ -974,6 +978,11 @@ function siteHead(site, di = 0) {
 function pointPending(r) {
   const st = S.points[r.point.key];
   return `<p class="boot">${st === 'error' ? t().pointFail : t().pointLoading}</p>`;
+}
+// A #site= link to a launch Termika doesn't know (mistyped, or someone's own site, which lives
+// only on their device).
+function siteUnknown() {
+  return `<p class="boot">${t().siteUnknown}</p><p><a class="btn" href="#">${t().siteUnknownBack}</a></p>`;
 }
 
 function agreement(date) {
@@ -1622,7 +1631,7 @@ function render() {
   if (r.view === 'map') { body = mapView(); title = `${t().viewMap} · Termika`; }
   else if (r.view === 'site') {
     const site = currentSite(r);
-    body = site ? detailView(site, r.day) : pointPending(r);
+    body = site ? detailView(site, r.day) : r.point ? pointPending(r) : siteUnknown();
     if (site) title = `${site.name} · Termika`;
   } else body = overview();
   $('#app').innerHTML = header(r) + body + footer();
@@ -1656,22 +1665,32 @@ function onRoute() {
   if (site) { loadDetail(site); loadEnsemble(site); loadGround(site); }
 }
 
-window.addEventListener('hashchange', onRoute);
-onRoute();
-loadOverview();
-loadAladin();
-loadObs();
-loadClub();
-setInterval(() => {
-  if (document.visibilityState !== 'visible') return;
-  if (S.ov && Date.now() - S.ov.at > (S.ov.prep ? PREP_CHECK : TTL)) loadOverview();
-  if (!S.obsAt || Date.now() - S.obsAt > 10 * 60 * 1000) loadObs();
-  if (!S.clubAt || Date.now() - S.clubAt > 5 * 60 * 1000) loadClub();
-}, 60 * 1000);
+// Termika runs only in its own window. Inside a frame on another site, a page laid over it could
+// trick a pilot into changing the level or the limits, or pass Termika off as its own. GitHub
+// Pages can't send the header that forbids framing, so this check stands in for it.
+function framed() { try { return window.top !== window.self; } catch (e) { return true; } }
 
-window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installEvt = e; render(); });
-window.addEventListener('appinstalled', () => { installEvt = null; render(); });
+if (framed()) {
+  document.documentElement.lang = S.lang;
+  $('#app').innerHTML = `<p class="boot">${t().framed}</p><p><a class="btn primary" href="${APP_URL}" target="_blank" rel="noopener">${t().framedOpen}</a></p>`;
+} else {
+  window.addEventListener('hashchange', onRoute);
+  onRoute();
+  loadOverview();
+  loadAladin();
+  loadObs();
+  loadClub();
+  setInterval(() => {
+    if (document.visibilityState !== 'visible') return;
+    if (S.ov && Date.now() - S.ov.at > (S.ov.prep ? PREP_CHECK : TTL)) loadOverview();
+    if (!S.obsAt || Date.now() - S.obsAt > 10 * 60 * 1000) loadObs();
+    if (!S.clubAt || Date.now() - S.clubAt > 5 * 60 * 1000) loadClub();
+  }, 60 * 1000);
 
-if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
-  navigator.serviceWorker.register('sw.js').catch(() => {});
+  window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installEvt = e; render(); });
+  window.addEventListener('appinstalled', () => { installEvt = null; render(); });
+
+  if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
+    navigator.serviceWorker.register('sw.js').catch(() => {});
+  }
 }

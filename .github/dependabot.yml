@@ -1,0 +1,11 @@
+# The workflow pins each action to a full commit. Once a month Dependabot checks for newer
+# releases and, if there are any, opens one pull request with all of them.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    groups:
+      actions:
+        patterns: ['*']
