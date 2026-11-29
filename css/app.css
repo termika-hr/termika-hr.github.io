@@ -380,6 +380,7 @@ details.help p { max-width: 70ch; margin: 10px 0 0; }
 .foot .disc { color: var(--ink); font-weight: 500; }
 .foot details.sources summary { cursor: pointer; color: var(--ink); text-decoration: underline; text-underline-offset: 2px; width: fit-content; }
 .foot details.sources[open] summary { margin-bottom: 6px; }
+.foot details.sources p + p { margin-top: 6px; }
 
 /* ---------- dialog ---------- */
 dialog {

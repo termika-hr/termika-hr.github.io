@@ -8,9 +8,9 @@
 // Sources: DHMZ (Izvor: DHMZ, Open Licence RH), METAR via NOAA AWC (public domain), ARSO (Vir:
 // ARSO), OpenWindMap (Community License: credit the OpenWindMap contributors with a link).
 //
-// It also counts visits, anonymously (POST /hit from the app, GET /stats?k=… for the author): see stats.js.
+// It also counts visits (POST /hit from the app, GET /stats?k=… for the author): see stats.js.
 
-import { recordHit, statsPage, pruneStats } from './stats.js';
+import { recordHit, statsPage, pruneStats, keepSalts } from './stats.js';
 
 const UA = 'termika-obs/1.0 (+https://termika-hr.github.io/)';
 const DHMZ_URL = 'https://vrijeme.hr/hrvatska_n.xml';
@@ -164,12 +164,12 @@ const HIT_HEADERS = { 'access-control-allow-origin': 'https://termika-hr.github.
 
 export default {
   async scheduled(event, env, ctx) {
-    ctx.waitUntil(Promise.allSettled([refresh(env), nudgeGitHub(env, event.scheduledTime), pruneStats(env, event.scheduledTime)]));
+    ctx.waitUntil(Promise.allSettled([refresh(env), nudgeGitHub(env, event.scheduledTime), pruneStats(env, event.scheduledTime), keepSalts(env, event.scheduledTime)]));
   },
   // GET /obs.json returns what the cron last stored. A request never reads the sources itself, so
   // calling the worker over and over can't make it flood DHMZ, NOAA, ARSO or OpenWindMap. Before
   // the first cron run there is nothing yet (503), and the app then uses the copy GitHub publishes.
-  // POST /hit only adds one to the anonymous counts; GET /stats needs the secret key (stats.js).
+  // POST /hit adds one to the visit counts; GET /stats needs the secret key (stats.js).
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
     if (url.pathname === '/hit') {

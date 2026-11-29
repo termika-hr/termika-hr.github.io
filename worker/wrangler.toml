@@ -11,8 +11,17 @@ crons = ["*/10 * * * *"]
 binding = "OBS"
 id = "04631b96d9c54188ba76885284ae4d14"
 
-# Anonymous visit counts (src/stats.js; tables in schema.sql). EU jurisdiction: the data stays in the EU.
+# Visit counts (src/stats.js; tables in schema.sql). EU jurisdiction: the database runs and keeps its data in the EU.
 [[d1_databases]]
 binding = "STATS"
 database_name = "termika-stats"
 database_id = "3fa9f72f-75d4-42ad-a5bb-951546f03fb6"
+
+# No request logs: they could hold visitors' details (and the key of the stats page, which is in its address).
+# Cloudflare turns them on for new Workers by default, so they are switched off here.
+[observability]
+enabled = false
+
+[observability.logs]
+enabled = false
+invocation_logs = false

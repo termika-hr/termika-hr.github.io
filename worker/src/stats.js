@@ -1,11 +1,14 @@
 // Termika visit counter: POST /hit from the app (js/app.js, countView) and the page GET /stats?k=<STATS_KEY>.
 //
-// Anonymous by design: no cookies, nothing stored on the visitor's phone, no IP address kept. To count a
-// phone once a day, the worker hashes IP address + browser with a random salt of the day and keeps 16 hex
-// digits of it; the salt and the hashes are deleted the next day, so nobody (the author included) can
-// follow a visitor from one day to the next or get an IP address back. Bots, requests that don't come
-// from the app, and browsers that ask not to be tracked (Do Not Track / GPC, checked in the app) aren't
-// counted. Data: D1 database "termika-stats" in the EU jurisdiction, tables in ../schema.sql.
+// Pseudonymous, not anonymous. No cookies, nothing stored on the visitor's device by the counter, and no IP
+// address is stored. But the worker sees the address: to count a device once a day, it hashes IP address +
+// browser with a secret random number of the day (the salt) and keeps 16 hex digits of the hash. While the
+// day lasts, whoever runs the worker could test whether a known address is among them. The salt expires
+// 1–2 hours after the day ends (Croatian time) and the hashes are deleted within the hour. D1 can still
+// restore deleted hashes for 7 days (Time Travel, free plan), but without the salt they say nothing.
+// A phone that changes network counts again. Known bots and browsers that ask not to be tracked (checked
+// in the app) aren't counted. The Origin check stops other websites, not a script that fakes the header.
+// Data: D1 database "termika-stats" (EU jurisdiction, tables in ../schema.sql); the salts are in KV.
 
 import { SITES } from '../../js/sites.js';
 
@@ -21,12 +24,22 @@ const hex = (buf) => [...new Uint8Array(buf)].map((b) => b.toString(16).padStart
 const zagrebDay = (ms) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Zagreb' }).format(new Date(ms));
 const addDays = (day, k) => new Date(Date.parse(day + 'T00:00:00Z') + k * 864e5).toISOString().slice(0, 10);
 
-let saltMemo = null; // { day, salt }: the salt of a day never changes, so each worker instance reads it once
-async function daySalt(db, day) {
+// The salt of a day is in KV and expires by itself. It isn't in D1, because what is deleted there can be
+// restored. The cron makes it a day ahead: a new KV key can take a minute or more to show up everywhere.
+const saltKey = (day) => `salt:${day}`;
+const saltExpiry = (day) => Date.parse(addDays(day, 1) + 'T00:00:00Z') / 1000; // 1–2 h after the day ends in Croatia
+export async function keepSalts(env, when) {
+  const today = zagrebDay(when);
+  for (const day of [today, addDays(today, 1)]) {
+    if (await env.OBS.get(saltKey(day))) continue;
+    await env.OBS.put(saltKey(day), hex(crypto.getRandomValues(new Uint8Array(16))), { expiration: saltExpiry(day) });
+  }
+}
+let saltMemo = null; // { day, salt }: a day's salt doesn't change, so each worker instance reads it once
+async function daySalt(env, day) {
   if (saltMemo && saltMemo.day === day) return saltMemo.salt;
-  await db.prepare('INSERT OR IGNORE INTO salts (day, salt) VALUES (?, ?)').bind(day, hex(crypto.getRandomValues(new Uint8Array(16)))).run();
-  const salt = await db.prepare('SELECT salt FROM salts WHERE day = ?').bind(day).first('salt');
-  saltMemo = { day, salt };
+  const salt = await env.OBS.get(saltKey(day));
+  if (salt) saltMemo = { day, salt };
   return salt;
 }
 
@@ -48,7 +61,9 @@ export async function recordHit(request, env, text) {
   const country = /^[A-Z]{2}$/.test(cc) && cc !== 'XX' && cc !== 'T1' ? cc : '';
   const day = zagrebDay(Date.now());
   const ip = request.headers.get('cf-connecting-ip') || '';
-  const h = hex(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`${await daySalt(db, day)}|${ip}|${ua}`))).slice(0, 16);
+  const salt = await daySalt(env, day);
+  if (!salt) return; // no salt yet (only right after a first deploy): not counted rather than hashed without one
+  const h = hex(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`${salt}|${ip}|${ua}`))).slice(0, 16);
   const n = await db.prepare('INSERT INTO visitors (day, h, n) VALUES (?, ?, 1) ON CONFLICT (day, h) DO UPDATE SET n = n + 1 RETURNING n')
     .bind(day, h).first('n');
   if (!(n <= MAX_VIEWS_A_DAY)) return;
@@ -61,14 +76,11 @@ export async function recordHit(request, env, text) {
   await db.batch(writes);
 }
 
-// Once an hour from the cron: salts and visitor hashes of past days go, only the daily counts stay.
+// Once an hour from the cron: the visitor hashes of past days go, only the daily counts stay.
 export async function pruneStats(env, when) {
   if (!env.STATS || new Date(when).getUTCMinutes() >= 10) return;
   const today = zagrebDay(when);
-  await env.STATS.batch([
-    env.STATS.prepare('DELETE FROM salts WHERE day < ?').bind(today),
-    env.STATS.prepare('DELETE FROM visitors WHERE day < ?').bind(today),
-  ]);
+  await env.STATS.prepare('DELETE FROM visitors WHERE day < ?').bind(today).run();
 }
 
 // ---------- the stats page ----------
@@ -289,7 +301,7 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
   <details><summary>Tablica po danima</summary><table><thead><tr><th>Dan</th><th class="num">Posjetitelji</th><th class="num">Pregledi</th></tr></thead><tbody>${rows}</tbody></table></details>
 </figure>
 <div class="grid2">${lists}</div>
-<p class="note">Brojanje je anonimno: bez kolačića, bez ičega na uređaju posjetitelja i bez spremanja IP adrese. Posjetitelj je jedan uređaj u jednom danu (približno: dva jednaka mobitela na istoj mreži broje se kao jedan), a posjet je takav posjetitelj u jednom danu, pa se zbroj za više dana ne može svesti na broj ljudi. Pregled je svaka otvorena stranica: popis, karta, start ili točka. Ne broje se roboti ni preglednici s uključenim „Ne prati” (Do Not Track, GPC).</p>
+<p class="note">Kako se broji: posjetitelj je šifra izračunata iz IP adrese i vrste preglednika, s tajnim brojem koji se mijenja svaki dan. Brojevi su zato približni: mobitel koji prijeđe s Wi-Fija na mobilne podatke broji se dvaput, a dva ista mobitela na istoj mreži jednom. Posjet je jedan posjetitelj u jednom danu, pa se zbroj za više dana ne može svesti na broj ljudi. Pregled je svaka otvorena stranica: popis, karta, start ili točka. Ne broje se poznati roboti ni preglednici s uključenim „Ne prati” ili Global Privacy Control. Skripta može glumiti posjete, pa nagle skokove uzmi s rezervom. IP adrese se ne spremaju.</p>
 </main>
 </body>
 </html>

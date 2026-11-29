@@ -229,17 +229,25 @@ export function parcelCape(h, z0) {
 // ---------- parsing ----------
 
 // Turns one location of an Open-Meteo response into per-hour records for one model.
+// Forecast data is checked here, where it enters the app: a number must be a number and a time must look
+// like a time, so no text or HTML can reach the page through it. Missing values (undefined, null) stay as
+// they are; anything else counts as missing.
+const TIME_RE = /^\d{4}-\d\d-\d\dT\d\d:\d\d$/, DATE_RE = /^\d{4}-\d\d-\d\d$/;
+const num = (v) => (v == null || Number.isFinite(v) ? v : null);
+const time = (v) => (v == null || TIME_RE.test(v) ? v : null);
+
 export function parseLocation(loc, model) {
   const h = loc.hourly;
   // With several models in one request, every column name ends in _<model>.
   const suf = 'temperature_2m' in h ? '' : '_' + model;
-  const col = (k) => h[k + suf] || [];
+  const col = (k) => (Array.isArray(h[k + suf]) ? h[k + suf].map(num) : []);
   const cols = {};
   for (const k of SURFACE_VARS) cols[k] = col(k);
   const lv = {};
   for (const l of LEVELS) for (const k of LEVEL_VARS) lv[`${k}_${l}`] = col(`${k}_${l}hPa`);
 
-  const hours = h.time.map((time, i) => {
+  const hours = h.time.map((at, i) => {
+    if (typeof at !== 'string' || !TIME_RE.test(at)) return null;
     const levels = [];
     for (const l of LEVELS) {
       const z = lv[`geopotential_height_${l}`][i], t = lv[`temperature_${l}`][i];
@@ -252,7 +260,7 @@ export function parseLocation(loc, model) {
     }
     levels.sort((a, b) => a.z - b.z);
     const rec = {
-      time, utc: loc.utc_offset_seconds != null ? Date.parse(time + 'Z') - loc.utc_offset_seconds * 1000 : Date.parse(time),
+      time: at, utc: loc.utc_offset_seconds != null ? Date.parse(at + 'Z') - loc.utc_offset_seconds * 1000 : Date.parse(at),
       T: cols.temperature_2m[i], Td: cols.dew_point_2m[i],
       ws: cols.wind_speed_10m[i], wd: cols.wind_direction_10m[i], gust: cols.wind_gusts_10m[i],
       cape: cols.cape[i], sw: cols.shortwave_radiation[i],
@@ -262,17 +270,17 @@ export function parseLocation(loc, model) {
       sf: cols.snowfall[i], sd: cols.snow_depth[i],
       levels,
     };
-    if (MODELS[model]?.ownCape) rec.cape = parcelCape(rec, loc.elevation ?? levels[0]?.z ?? 0);
+    if (MODELS[model]?.ownCape) rec.cape = parcelCape(rec, num(loc.elevation) ?? levels[0]?.z ?? 0);
     return rec;
-  });
+  }).filter(Boolean);
   const d = loc.daily || {};
   return {
     hours,
     days: (d.time || []).map((date, i) => ({
       date,
-      sunrise: (d['sunrise' + suf] || d.sunrise || [])[i],
-      sunset: (d['sunset' + suf] || d.sunset || [])[i],
-    })),
+      sunrise: time((d['sunrise' + suf] || d.sunrise || [])[i]),
+      sunset: time((d['sunset' + suf] || d.sunset || [])[i]),
+    })).filter((x) => DATE_RE.test(x.date)),
   };
 }
 

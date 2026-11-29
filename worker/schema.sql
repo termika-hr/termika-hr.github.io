@@ -1,7 +1,6 @@
 -- Termika visit counter (D1 database "termika-stats", binding STATS; see src/index.js: /hit, /stats).
--- Anonymous: no IP addresses, no cookies, nothing stored on the visitor's phone. A visitor is a hash of
--- IP address and browser with a random salt of the day; salts and hashes are deleted after a day, so
--- a phone counts once a day and can't be followed from one day to the next.
+-- Pseudonymous: no IP addresses and no cookies, but a hash of IP address and browser with a secret number of
+-- the day, kept only for that day (see the top of src/stats.js for what that does and doesn't protect).
 -- Apply: npx wrangler d1 execute termika-stats --remote --file schema.sql   (--local for wrangler dev)
 
 -- Page views: one per page a visitor opens (list, map, a launch, a map point).
@@ -28,6 +27,6 @@ CREATE TABLE IF NOT EXISTS visits (
   PRIMARY KEY (day, country, ref, mode, device, lang)
 );
 
--- Today's visitor hashes (for counting each visitor once) and the salt of the day. Deleted daily.
+-- Today's visitor hashes, for counting each visitor once. Deleted within an hour after the day ends. The
+-- secret number they are made with is in KV and expires by itself.
 CREATE TABLE IF NOT EXISTS visitors (day TEXT NOT NULL, h TEXT NOT NULL, n INTEGER NOT NULL, PRIMARY KEY (day, h)) WITHOUT ROWID;
-CREATE TABLE IF NOT EXISTS salts (day TEXT PRIMARY KEY, salt TEXT NOT NULL) WITHOUT ROWID;

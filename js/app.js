@@ -6,8 +6,8 @@ import { showMap, WIND_COLORS, AIR_COLORS } from './map.js';
 import { fetchClubStations, CLUB_STATIONS } from './clubstations.js';
 
 const $ = (s, el = document) => el.querySelector(s);
-// Every text that comes from outside Termika (names from stations, airspace, the pilot's own
-// sites) goes through esc() before it is put into the page, so it can only ever show as text.
+// Every value that comes from outside Termika goes through esc() before it is put into the page, so it
+// can only ever show as text. Forecast numbers and times are also checked on arrival (parseLocation).
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 // Links built from data: only plain https addresses, never javascript: or the like.
 const httpsUrl = (u, fallback) => (/^https:\/\/[^\s"'<>]+$/.test(String(u ?? '')) ? u : fallback);
@@ -520,7 +520,7 @@ function header(r) {
 }
 
 function footer() {
-  return `<footer class="foot"><p class="disc">${t().disclaimer}</p><p class="disc">${t().privacy}</p><p><button type="button" class="btn small" data-act="share">${t().share}</button></p><details class="sources"><summary>${t().sourcesTitle}</summary><p>${t().attribution}</p></details></footer>`;
+  return `<footer class="foot"><p class="disc">${t().disclaimer}</p><p class="disc">${t().privacy}</p><p><button type="button" class="btn small" data-act="share">${t().share}</button></p><details class="sources"><summary>${t().sourcesTitle}</summary><p>${t().attribution}</p></details><details class="sources"><summary>${t().privacyTitle}</summary>${t().privacyText.map((x) => `<p>${x}</p>`).join('')}</details></footer>`;
 }
 
 // ---------- install + share ----------
@@ -1098,7 +1098,7 @@ function detailView(site, di) {
     fg ? `<div><dt>${kt('fog', t().fogKpi)}</dt><dd class="${fg.cls}">${fg.main}<small>${fg.note}</small></dd></div>` : '',
   ]) + (S.kpiHelp && t().kpiHelp[S.kpiHelp] ? `<p class="kpi-help" id="kpi-help">${t().kpiHelp[S.kpiHelp]}</p>` : '');
   const reasonLine = sum.state === 'no' && sum.mainReason ? `<span>${t().mainReason}: ${t().short[sum.mainReason]}</span>` : '';
-  const sun = baseDay.sunrise && baseDay.sunset ? `<span class="dim">${t().sun} ${baseDay.sunrise.slice(11, 16)}–${baseDay.sunset.slice(11, 16)}</span>` : '';
+  const sun = baseDay.sunrise && baseDay.sunset ? `<span class="dim">${t().sun} ${esc(baseDay.sunrise.slice(11, 16))}–${esc(baseDay.sunset.slice(11, 16))}</span>` : '';
   const summary = `<section class="summary st-${sum.state}"><div class="verdict"><span class="pill">${t().state[sum.state]}</span><span>${dayParts(day.date).full}</span>${reasonLine}${sun}</div>${kpis}</section>`;
   const hours = day.hours.filter((h) => h.hour >= rise && h.hour <= set);
   const sel = pickHour(hours, sum);
@@ -1131,7 +1131,7 @@ function hourlyTable(site, hours, sel) {
     ['base', (h) => (!h.a ? '–' : h.a.cu ? m50(h.a.base) : h.a.topAgl < 150 ? '<span class="dim">–</span>'
       : `<span class="dim" title="${esc(t().blueTip)}">${(h.cc ?? 0) >= 80 ? t().noCuShort : t().blueShort}</span>`)],
     ['wstar', (h) => (h.a && h.a.wstar > 0.2 ? dec1(h.a.wstar) : '<span class="dim">–</span>')],
-    ['cloud', (h) => (h.cc == null ? '–' : `${h.cc}<span class="dim"> (${h.ccl ?? '–'})</span>`), 'sep'],
+    ['cloud', (h) => (h.cc == null ? '–' : `${esc(h.cc)}<span class="dim"> (${esc(h.ccl ?? '–')})</span>`), 'sep'],
     // Any rain or snow rules the hour out; ❄ marks snow. The figure is for the hour before.
     ['rain', (h) => (h.pr > 0 ? `<span class="v-bad">${M.isSnow(h) ? '❄\u202f' : ''}${F.mm(h.pr)}</span>` : '<span class="dim">–</span>')],
     ['vis', (h) => visCell(h)],
@@ -1390,11 +1390,11 @@ function siteFormHtml(msg = '', ok = false) {
     <div class="dlg-head"><h2 id="dlg-title">${f.id ? t().editSite : t().addSite}</h2><button type="button" class="icon-btn" data-act="close" aria-label="${t().close}">${IC.close}</button></div>
     <div class="field"><label for="f-name">${t().fName}</label><input class="input" id="f-name" value="${esc(f.name)}" autocomplete="off"></div>
     <div class="row2">
-      <div class="field"><label for="f-lat">${t().fLat}</label><input class="input" id="f-lat" inputmode="decimal" value="${f.lat ?? ''}"></div>
-      <div class="field"><label for="f-lon">${t().fLon}</label><input class="input" id="f-lon" inputmode="decimal" value="${f.lon ?? ''}"></div>
+      <div class="field"><label for="f-lat">${t().fLat}</label><input class="input" id="f-lat" inputmode="decimal" value="${esc(f.lat)}"></div>
+      <div class="field"><label for="f-lon">${t().fLon}</label><input class="input" id="f-lon" inputmode="decimal" value="${esc(f.lon)}"></div>
     </div>
     <div class="btns"><button type="button" class="btn small" data-act="geo">${t().myLoc}</button><button type="button" class="btn small" data-act="elev">${t().getElev}</button></div>
-    <div class="field"><label for="f-elev">${t().fElev}</label><input class="input" id="f-elev" inputmode="numeric" value="${f.elev ?? ''}"></div>
+    <div class="field"><label for="f-elev">${t().fElev}</label><input class="input" id="f-elev" inputmode="numeric" value="${esc(f.elev)}"></div>
     <div class="field"><span class="lab">${t().fDirs}</span><div class="compass">${ring}<span class="c-mid"></span></div></div>
     <div class="field"><label for="f-note">${t().fNote}</label><input class="input" id="f-note" value="${esc(f.note || '')}" autocomplete="off"></div>
     ${msg ? `<p class="${ok ? 'ok-msg' : 'err-msg'}" role="status">${msg}</p>` : ''}
@@ -1615,10 +1615,10 @@ document.addEventListener('submit', (e) => {
 $('#dlg').addEventListener('close', () => { form = null; S.shareOpen = false; });
 
 // ---------- visit counter ----------
-// One small anonymous ping per page view to Termika's own worker (worker/src/stats.js), so the author
-// can see roughly how many people use Termika. No cookies and nothing stored on the phone; the worker
-// keeps no IP address. Nothing is sent when the browser asks sites not to track (Do Not Track, Global
-// Privacy Control), nor from anywhere but termika-hr.github.io, so testing doesn't count.
+// One small ping per page view to Termika's own worker, so the author can see roughly how many people use
+// Termika. No cookies and nothing stored on the phone. The worker sees the IP address, as any server does,
+// but doesn't store it (worker/src/stats.js says what it does with it). Nothing is sent when the browser
+// asks sites not to track (Do Not Track, Global Privacy Control), nor from anywhere but termika-hr.github.io.
 const HIT_URL = 'https://termika-obs.termika.workers.dev/hit';
 let lastView = null, refSent = false;
 function countView(r) {
