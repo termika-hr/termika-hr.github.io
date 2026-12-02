@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Forecast for all built-in launches, prepared once for everyone -> data/ov/<model>.json.
 
-Every phone used to download the forecast for all sites from Open-Meteo itself: about 200 of
-the 10,000 free requests a day per internet connection, on every model switch and hourly
-refresh, and on mobile networks hundreds of phones share one address. Here GitHub Actions
+Every phone used to download the forecast for all sites from Open-Meteo itself: about 275 of
+the 600 requests a minute and 10,000 a day it takes free from one internet connection, on every
+model switch and hourly refresh, and on mobile networks hundreds of phones share one address. Here GitHub Actions
 fetches it every couple of hours (models update every 3-6 hours anyway) and publishes it with
 the site, so the list and the map cost no requests for the prepared models.
 
@@ -13,8 +13,10 @@ variable lists are read from js/meteo.js and the sites from js/sites.js, so noth
 
 Usage: python3 tools/overview.py [--models chmi_aladin_seamless,icon_seamless] [--max-age-hours 1.5]
 """
-import argparse, datetime as dt, json, re, sys, urllib.parse, urllib.request
+import argparse, datetime as dt, json, re, sys, urllib.parse
 from pathlib import Path
+
+from openmeteo import get_json  # tries again after a hung request or a full minute
 
 ROOT = Path(__file__).resolve().parent.parent
 UA = 'termika-overview/1.0 (+https://termika-hr.github.io/)'
@@ -50,8 +52,7 @@ def fetch(sites, model, hourly):
         'elevation': ','.join(str(s['elev']) for s in sites), 'hourly': ','.join(hourly), 'daily': 'sunrise,sunset',
         'models': model, 'forecast_days': 7, 'timezone': 'auto', 'wind_speed_unit': 'kmh',
     })
-    req = urllib.request.Request('https://api.open-meteo.com/v1/forecast?' + q, headers={'User-Agent': UA})
-    data = json.loads(urllib.request.urlopen(req, timeout=180).read())
+    data = get_json('https://api.open-meteo.com/v1/forecast?' + q, UA)
     return data if isinstance(data, list) else [data]
 
 def main():

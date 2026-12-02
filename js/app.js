@@ -36,7 +36,9 @@ const S = {
   custom: store.get('custom', []),
   favs: store.get('favs', []),
   limits: store.get('limits', null),
-  ov: null, ovStatus: 'idle', ovError: null,
+  ov: null, ovStatus: 'idle', ovError: null, // ovStatus: idle | loading | wait | limited | ok | error
+  ovWait: null,    // model whose forecast waits for Open-Meteo's minute limit to open
+  limit: null,     // Open-Meteo refused requests: { kind: minute | hour | day | busy, until: ms }
   dt: null, dtStatus: 'idle',
   al: null,        // ALADIN-SI extract (data/aladin-si.json)
   obs: null,       // live station data (data/obs.json)
@@ -193,10 +195,11 @@ function hrefFor(site, day = 0) {
 // ---------- data ----------
 function siteKey(s) { return [s.id, s.lat, s.lon, s.elev, (s.dirs || []).join('')].join(':'); }
 
-// The forecast for all sites with the main model. One download weighs about 200 of the 10,000
-// free Open-Meteo requests a day per connection, so the last three models stay in memory (the
-// last one also on the phone): switching back to a model costs nothing for an hour.
-const OV_KEEP = 3;
+// The forecast for all sites with the main model. For a model GitHub doesn't prepare (below), one
+// download weighs about 275 Open-Meteo requests from the pilot's own connection, which may send
+// 600 a minute, 5,000 an hour and 10,000 a day (M.rateLimit). So every model downloaded stays in
+// memory, about 4 MB each (the last one also on the phone): switching back to it costs nothing.
+const OV_KEEP = M.OM_MODELS().length;
 // For the main models GitHub prepares the forecast of all built-in sites every ~2 hours
 // (tools/overview.py), so the list and the map cost no Open-Meteo requests: only the pilot's own
 // sites (or a site moved since) are asked for. Older than 4 hours, the app asks Open-Meteo.
@@ -216,40 +219,99 @@ async function preparedOverview(sites, model) {
   const byKey = new Map(doc.keys.map((k, i) => [k, doc.raw[i]]));
   const raw = sites.map((s) => byKey.get(fkey(s)) || null);
   const missing = sites.filter((s, i) => !raw[i]);
-  let limited = false;
+  let limit = null;
   if (missing.length) {
     try {
       const extra = await M.fetchForecast(missing, [model]);
       let j = 0; raw.forEach((x, i) => { if (!x) raw[i] = extra[j++]; });
-    } catch (e) { limited = e.status === 429; } // those sites stay empty; the rest is shown
+    } catch (e) { limit = e.limit || null; } // those sites stay empty; the rest is shown
   }
-  return { t, raw, limited };
+  return { t, raw, limit, asked: missing.length > 0 };
 }
+
+// ---------- Open-Meteo's limits ----------
+// When Open-Meteo refuses for the minute (or for too many requests at once), the app waits until
+// the window opens and then loads by itself what was refused. For the hour and the day it only
+// says until when. A refused request costs nothing (M.rateLimit).
+const shortLimit = (L) => !!L && (L.kind === 'minute' || L.kind === 'busy');
+const limitSecs = () => Math.max(1, Math.ceil((S.limit.until + 1500 - Date.now()) / 1000));
+let limitTimer = null, limitTick = null;
+function setLimit(L) {
+  S.limit = L; S.limitHidden = false;
+  clearTimeout(limitTimer);
+  limitTimer = setTimeout(limitOver, Math.min(Math.max(1000, L.until + 1500 - Date.now()), 26 * 3600e3));
+  if (shortLimit(L) && !limitTick) {
+    limitTick = setInterval(() => {
+      if (!shortLimit(S.limit)) { clearInterval(limitTick); limitTick = null; return; }
+      const el = document.getElementById('limit-s');
+      if (el) el.textContent = String(limitSecs());
+    }, 1000);
+  }
+}
+// The window is open again (its time has passed, or a request went through).
+function limitOver() {
+  clearTimeout(limitTimer); limitTimer = null;
+  S.limit = null;
+  const wait = S.ovWait;
+  S.ovWait = null;
+  if (S.ovStatus === 'wait' || S.ovStatus === 'limited') S.ovStatus = S.ov ? 'ok' : 'idle';
+  if ((wait && wait === S.model) || !S.ov) loadOverview(!!wait);
+  const r = route(), site = r.view === 'site' && currentSite(r);
+  if (site) {
+    if (S.dtStatus === 'error') loadDetail(site, true);
+    loadEnsemble(site); loadGround(site); // only what is missing or old
+  }
+  render();
+}
+
+// Downloads of the forecast for all sites under way, so the same one is never asked for twice.
+const ovLoading = new Set();
 async function loadOverview(force = false) {
+  // The model is read once. If the pilot picks another one while this one downloads, the answer
+  // is kept in memory under its own model and never shown under the new name.
+  const model = S.model;
   const sites = allSites();
-  const key = S.model + '#' + sites.map(siteKey).join('|');
+  const key = model + '#' + sites.map(siteKey).join('|');
   const saved = store.get('ov', null);
-  const cached = recent.ov.get(key) || (saved && saved.key === key ? saved : null);
+  const cached = recent.ov.get(key) || (saved && saved.key === key && saved.model === model ? saved : null);
   if (cached) {
     if (!S.ov || S.ov.t !== cached.t || S.ov.model !== cached.model) applyOv(cached);
-    if (!force && Date.now() - (cached.at ?? cached.t) < (cached.prep ? PREP_CHECK : TTL)) { S.ovStatus = 'ok'; render(); return; }
+    if (!force && Date.now() - (cached.at ?? cached.t) < (cached.prep ? PREP_CHECK : TTL)) { S.ovStatus = 'ok'; S.ovWait = null; render(); return; }
   }
+  if (ovLoading.has(key)) { S.ovStatus = 'loading'; render(); return; }
+  ovLoading.add(key);
   S.ovStatus = 'loading'; render();
   try {
-    const prep = await preparedOverview(sites, S.model);
-    const raw = prep ? prep.raw : await M.fetchForecast(sites, [S.model]);
-    const c = { key, t: prep ? prep.t : Date.now(), at: Date.now(), prep: !!prep, model: S.model, ids: sites.map((s) => s.id), raw };
-    store.set('ov', c);
+    const prep = await preparedOverview(sites, model);
+    let raw;
+    if (prep) raw = prep.raw;
+    else if (shortLimit(S.limit) && S.limit.until > Date.now()) throw Object.assign(new Error('limit'), { status: 429, limit: S.limit }); // would be refused
+    else raw = await M.fetchForecast(sites, [model]);
+    const c = { key, t: prep ? prep.t : Date.now(), at: Date.now(), prep: !!prep, model, ids: sites.map((s) => s.id), raw };
     recent.ov.delete(key); recent.ov.set(key, c);
     if (recent.ov.size > OV_KEEP) recent.ov.delete(recent.ov.keys().next().value);
+    if (model !== S.model) return; // another model was picked meanwhile
+    store.set('ov', c);
     applyOv(c);
-    S.ovStatus = 'ok'; S.ovError = null; S.limitHit = !!(prep && prep.limited);
+    S.ovStatus = 'ok'; S.ovError = null; S.ovWait = null;
+    if (prep && prep.limit) { setLimit(prep.limit); if (shortLimit(prep.limit)) S.ovWait = model; } // own sites come later
+    else if (!prep || prep.asked) { if (S.limit) limitOver(); }
   } catch (e) {
-    S.ovStatus = 'error'; S.ovError = e.message || String(e);
-    if (e.status === 429) S.limitHit = true;
+    if (model !== S.model) return;
+    S.ovError = e.message || String(e);
+    if (e.limit) setLimit(e.limit);
+    if (shortLimit(e.limit)) {
+      // Only the minute is full: the pilot's choice stays and loads by itself when it opens.
+      S.ovWait = model; S.ovStatus = 'wait';
+      render();
+      return;
+    }
+    S.ovStatus = e.limit ? 'limited' : 'error'; S.ovWait = null;
     // The new model couldn't come: stay with the model whose forecast is on screen, so the
     // name next to "Model" and the data always match.
     if (S.ov && S.ov.model !== S.model) { S.model = S.ov.model; store.set('model', S.model); }
+  } finally {
+    ovLoading.delete(key);
   }
   render();
 }
@@ -282,10 +344,11 @@ async function loadDetail(site, force = false) {
     store.set('dt', c);
     remember(recent.dt, key, c);
     applyDt(c, site);
-    S.dtStatus = 'ok'; S.limitHit = false;
+    S.dtStatus = 'ok';
+    if (S.limit) limitOver();
   } catch (e) {
     S.dtStatus = 'error';
-    if (e.status === 429) S.limitHit = true;
+    if (e.limit) setLimit(e.limit);
   }
   render();
 }
@@ -516,7 +579,19 @@ function header(r) {
       ${S.ovStatus === 'loading' ? `<span>${t().loading}</span>` : ''}
     </div>
   </div>
-  ${S.limitHit && !S.limitHidden ? `<div class="banner banner-row" role="status"><span>${S.ov ? t().limitBanner(timeStr(S.ov.t), M.MODELS[S.ov.model]?.label || '') : t().limitBannerNone}</span><button type="button" class="btn small" data-act="limit-hide">${t().ok}</button></div>` : S.limitHit ? '' : S.ovStatus === 'error' ? `<div class="banner ${S.ov ? '' : 'err'}" role="status">${S.ov ? t().stale(timeStr(S.ov.t)) : t().error(esc(S.ovError))}</div>` : ''}`;
+  ${S.limit ? limitBanner() : S.ovStatus === 'error' ? `<div class="banner ${S.ov ? '' : 'err'}" role="status">${S.ov ? t().stale(timeStr(S.ov.t)) : t().error(esc(S.ovError))}</div>` : ''}`;
+}
+// Which of Open-Meteo's limits refused requests, and what happens now: within the minute the
+// refused model loads by itself (the seconds count down); for the hour and the day, until when.
+function limitBanner() {
+  const L = S.limit;
+  if (S.limitHidden) return '';
+  const label = (m) => M.MODELS[m]?.label || '';
+  const shown = S.ov ? label(S.ov.model) : '';
+  const text = shortLimit(L)
+    ? t().limitWait(L.kind, S.ovWait && S.ovWait !== S.ov?.model ? label(S.ovWait) : '', shown, `<b id="limit-s">${limitSecs()}</b>`)
+    : t().limitLong(L.kind, timeStr(L.until), shown, S.ov ? timeStr(S.ov.t) : '');
+  return `<div class="banner banner-row" role="status"><span>${text}</span><button type="button" class="btn small" data-act="limit-hide">${t().ok}</button></div>`;
 }
 
 function footer() {
@@ -643,7 +718,7 @@ function bestBets() {
 }
 
 function matrix() {
-  if (!S.ov) return S.ovStatus === 'loading' ? `<p class="boot">${t().loading}</p>` : '';
+  if (!S.ov) return S.ovStatus === 'loading' || S.ovStatus === 'wait' ? `<p class="boot">${t().loading}</p>` : '';
   const sites = allSites();
   const first = Object.values(S.ov.days)[0] || [];
   const head = `<div class="mrow mhead" role="row"><div class="mname"></div>${first.map((d, i) => { const p = dayParts(d.date); return `<div class="mday${p.weekend ? ' wknd' : ''}" role="columnheader">${i === 0 ? t().today.slice(0, 5) : p.wd}<b>${p.dd}</b></div>`; }).join('')}</div>`;
@@ -802,8 +877,8 @@ async function loadWind() {
     } catch (e) {
       if (cached && cached.key === fkey) S.wind = { key, kind: 'direct', direct: cached.data, aladin, fields: {} };
       else if (aladin) S.wind = { key, kind: 'aladin', aladin, fields: {} };
-      else S.wind = { key: null, error: key, reason: e.status === 429 ? t().limitHit : t().mapWindFail };
-      if (e.status === 429) S.limitHit = true;
+      else S.wind = { key: null, error: key, reason: e.limit ? t().limitNote(e.limit.kind, timeStr(e.limit.until)) : t().mapWindFail };
+      if (e.limit) setLimit(e.limit);
     }
   }
   if (route().view === 'map') render();
@@ -1057,7 +1132,9 @@ function detailView(site, di) {
   const days = siteDays(site);
   const head = siteHead(site, di);
   if (!days || !days[di]) {
-    const msg = S.dtStatus === 'error' && (S.ovStatus === 'error' || site.point) ? t().error(esc(S.ovError || '')) : t().loading;
+    const L = S.dtStatus === 'error' && S.limit;
+    const msg = L ? (shortLimit(L) ? t().loading : t().limitNote(L.kind, timeStr(L.until)))
+      : S.dtStatus === 'error' && (S.ovStatus === 'error' || site.point) ? t().error(esc(S.ovError || '')) : t().loading;
     return head + `<p class="boot">${msg}</p>`;
   }
   const dm = S.dmodel && S.dt?.siteId === site.id && S.dt.days[S.dmodel] ? S.dmodel : S.model;
@@ -1300,7 +1377,8 @@ function lastData(m) {
 
 function compare(site, date, hours, shown) {
   if (!S.dt || S.dt.siteId !== site.id) {
-    return `<section class="card"><h2>${t().compare}</h2><p class="hint">${S.dtStatus === 'error' ? t().compareFail : t().loading}</p></section>`;
+    // Refused only because the minute is full: it loads by itself when the minute opens (limitOver).
+    return `<section class="card"><h2>${t().compare}</h2><p class="hint">${S.dtStatus === 'error' && !shortLimit(S.limit) ? t().compareFail : t().loading}</p></section>`;
   }
   const hrs = hours.map((h) => h.hour);
   const rows = Object.entries(M.MODELS).map(([m, info]) => {
@@ -1449,7 +1527,14 @@ function reanalyze() {
 function setPref(k, v) {
   S[k] = v; store.set(k, v);
   if (k === 'profile') reanalyze();
-  if (k === 'model') { S.dmodel = null; loadOverview(); }
+  if (k === 'model') {
+    S.dmodel = null;
+    if (S.ovWait && S.ovWait !== v) { S.ovWait = null; if (S.ovStatus === 'wait') S.ovStatus = S.ov ? 'ok' : 'idle'; }
+    // A site page already has every model (the comparison), so switching there costs nothing.
+    // The list and the map get the new model for all sites when they are opened (onRoute).
+    const r = route(), site = r.view === 'site' && currentSite(r);
+    if (!(site && S.dt && S.dt.siteId === site.id && S.dt.days[v])) loadOverview();
+  }
   render();
   if ($('#dlg').open && !form && !S.shareOpen) $('#dlg').innerHTML = settingsHtml();
 }
@@ -1687,6 +1772,7 @@ function onRoute() {
   render();
   const site = r.view === 'site' && currentSite(r);
   if (site) { loadDetail(site); loadEnsemble(site); loadGround(site); }
+  else if (S.ov && S.ov.model !== S.model && S.ovStatus !== 'loading' && S.ovStatus !== 'wait') loadOverview();
 }
 
 // Termika runs only in its own window. Inside a frame on another site, a page laid over it could
@@ -1706,7 +1792,7 @@ if (framed()) {
   loadClub();
   setInterval(() => {
     if (document.visibilityState !== 'visible') return;
-    if (S.ov && Date.now() - S.ov.at > (S.ov.prep ? PREP_CHECK : TTL)) loadOverview();
+    if (S.ov && S.ov.model === S.model && !S.limit && Date.now() - S.ov.at > (S.ov.prep ? PREP_CHECK : TTL)) loadOverview();
     if (!S.obsAt || Date.now() - S.obsAt > 10 * 60 * 1000) loadObs();
     if (!S.clubAt || Date.now() - S.clubAt > 5 * 60 * 1000) loadClub();
   }, 60 * 1000);

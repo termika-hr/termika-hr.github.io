@@ -705,11 +705,38 @@ export function windAtHour(data, level, idx) {
   return { lat0: data.lat0, lon0: data.lon0, step: data.step, nLat: data.nLat, nLon: data.nLon, u, v };
 }
 
-// An Error carrying the HTTP status and Open-Meteo's reason (e.g. the daily limit).
+// An Error carrying the HTTP status and Open-Meteo's reason. A refusal for too many requests
+// (HTTP 429) also carries `limit`: which limit and when it opens again (rateLimit below).
 export async function apiError(res) {
   let reason = '';
   try { reason = (await res.json()).reason || ''; } catch (e) { /* not JSON */ }
   const err = new Error(reason || String(res.status));
   err.status = res.status;
+  if (res.status === 429) err.limit = rateLimit(reason, res.headers);
   return err;
+}
+
+// Open-Meteo's free service counts the requests of each internet connection (IP address) in fixed
+// windows: 600 a minute, 5,000 an hour and 10,000 a day (UTC). Requests are weighed: a place with up
+// to 10 variables counts 1, with Termika's 67 variables 6.7, so one model for all 41 built-in sites
+// counts about 275 and a site page's eight models about 54. A refused request costs nothing.
+// Its reason names the full window ("Minutely API request limit exceeded…", "Hourly …", "Daily …",
+// "Too many concurrent requests"); X-RateLimit-Reset (Unix seconds) says when it opens again.
+// Source: open-meteo/open-meteo, RateLimiter.swift and ForecastApiResult.swift; checked 2026-12-02.
+// Returns { kind: 'minute' | 'hour' | 'day' | 'busy', until: ms }.
+export function rateLimit(reason, headers, now = Date.now()) {
+  const r = String(reason || '');
+  const kind = /minute|minutely/i.test(r) ? 'minute' : /hour/i.test(r) ? 'hour' : /daily|\bday\b/i.test(r) ? 'day' : 'busy';
+  const header = (k) => { try { return headers && headers.get ? headers.get(k) : null; } catch (e) { return null; } };
+  const ok = (t) => Number.isFinite(t) && t > now && t < now + 26 * 3600e3;
+  const after = now + parseFloat(header('retry-after')) * 1000;
+  const reset = parseFloat(header('x-ratelimit-reset')) * 1000;
+  let until;
+  if (ok(after)) until = after;
+  else if (kind === 'busy') until = now + 10e3;
+  else if (ok(reset)) until = reset;
+  else if (kind === 'minute') until = now + 60e3;
+  else if (kind === 'hour') until = (Math.floor(now / 3600e3) + 1) * 3600e3 + 60e3;
+  else until = (Math.floor(now / 86400e3) + 1) * 86400e3 + 60e3;
+  return { kind, until };
 }

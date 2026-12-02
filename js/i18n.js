@@ -321,10 +321,16 @@ export const STR = {
     windSrcIcon: 'ICON, mreža oko 25 km',
     windSrcAladin: 'ALADIN-SI (ARSO), oko 9 km za sjevernu Hrvatsku, Istru i Kvarner',
     windSrcDirect: 'ICON, mreža oko 70 km (rezervno preuzimanje)',
-    limitHit: 'Dnevni broj besplatnih upita za prognozu na ovoj internetskoj vezi je potrošen. Vraća se najkasnije za 24 sata; do tada vidiš zadnje spremljene prognoze. Na mobilnim podacima (druga veza) radi normalno.',
-    limitBanner: (t, m) => `Prognoze se trenutno ne mogu osvježiti jer je na ovoj internetskoj vezi potrošen dnevni broj besplatnih upita (vraća se najkasnije za 24 sata). Prikazuje se zadnja spremljena${m ? ` (${m})` : ''}, od ${t}; drugi model se zato ne može učitati. Strujnice, postaje i ALADIN-SI rade normalno.`,
+    // Open-Meteo's limits per internet connection (M.rateLimit). `w`: the model waiting to load,
+    // `m`: the model shown, `s`: seconds (counting down), `u`: when the limit opens, `t`: forecast time.
+    limitWait: (kind, w, m, s) => `${kind === 'busy' ? 'Open-Meteo trenutno ima previše istodobnih upita s ove internetske veze.' : 'Open-Meteo s jedne internetske veze prima ograničen broj upita u minuti, a jedan model za sva letjelišta troši gotovo polovicu.'} ${w ? `Zato se ${w} učitava automatski za ${s} s${m ? `; dotad je prikazan ${m}` : ''}.` : `Prognoza se zato nastavlja učitavati automatski za ${s} s.`}`,
+    limitLong: (kind, u, m, t) => `${kind === 'hour'
+      ? `Open-Meteo s jedne internetske veze prima najviše 5000 upita na sat, a jedan model za sva letjelišta troši oko 275. Za ovaj sat su potrošeni, pa se drugi model može učitati tek nakon ${u}`
+      : `Na ovoj internetskoj vezi potrošen je dnevni broj besplatnih upita za prognozu (10 000). Vraća se u ${u}`}${m ? `; dotad je prikazan ${m} od ${t}` : ''}.${kind === 'hour' ? '' : ' Druga veza (npr. mobilni podaci) ima svoj zaseban broj.'} Strujnice, postaje i ALADIN-SI rade normalno.`,
+    limitNote: (kind, u) => (kind === 'hour' ? `Besplatni upiti za ovaj sat na ovoj internetskoj vezi su potrošeni; vraćaju se nakon ${u}.`
+      : kind === 'day' ? `Dnevni broj besplatnih upita na ovoj internetskoj vezi je potrošen; vraća se u ${u}. Druga veza (npr. mobilni podaci) ima svoj zaseban broj.`
+      : 'Open-Meteo trenutno ne prima više upita s ove internetske veze; pokušaj ponovno za minutu.'),
     ok: 'U redu',
-    limitBannerNone: 'Prognoze se trenutno ne mogu preuzeti jer je na ovoj internetskoj vezi potrošen dnevni broj besplatnih upita (vraća se najkasnije za 24 sata). Na mobilnim podacima radi normalno. Strujnice, postaje i ALADIN-SI rade normalno.',
     obsOld: (t) => `Podaci s postaja kasne: najnoviji su od ${t}.`,
     limHint: (u) => `Svoje granice upiši u ${u}. Primjenjuju se odmah. Jedinicu mijenjaš gore, pod „Jedinice za vjetar”.`,
     hourly: 'Po satima',
@@ -638,10 +644,14 @@ export const STR = {
     windSrcIcon: 'ICON, grid about 25 km',
     windSrcAladin: 'ALADIN-SI (ARSO), about 9 km over northern Croatia, Istria and Kvarner',
     windSrcDirect: 'ICON, grid about 70 km (backup download)',
-    limitHit: 'Today’s free forecast requests for this internet connection are used up. They come back within 24 hours; until then you see the last saved forecasts. On mobile data (a different connection) it works normally.',
-    limitBanner: (t, m) => `Forecasts can’t refresh right now: today’s free requests for this internet connection are used up (back within 24 hours). Showing the last saved one${m ? ` (${m})` : ''}, from ${t}; another model can’t load for the same reason. Streamlines, stations and ALADIN-SI work as usual.`,
+    limitWait: (kind, w, m, s) => `${kind === 'busy' ? 'Open-Meteo has too many simultaneous requests from this internet connection right now.' : 'Open-Meteo accepts a limited number of requests a minute from one internet connection, and one model for all sites takes almost half of them.'} ${w ? `So ${w} loads by itself in ${s} s${m ? `; until then ${m} is shown` : ''}.` : `So the forecast continues loading by itself in ${s} s.`}`,
+    limitLong: (kind, u, m, t) => `${kind === 'hour'
+      ? `Open-Meteo accepts at most 5,000 requests an hour from one internet connection, and one model for all sites takes about 275. This hour’s requests are used up, so another model can load only after ${u}`
+      : `Today’s free forecast requests for this internet connection (10,000) are used up. They come back at ${u}`}${m ? `; until then ${m} from ${t} is shown` : ''}.${kind === 'hour' ? '' : ' Another connection (e.g. mobile data) has its own count.'} Streamlines, stations and ALADIN-SI work as usual.`,
+    limitNote: (kind, u) => (kind === 'hour' ? `This hour’s free requests for this internet connection are used up; they come back after ${u}.`
+      : kind === 'day' ? `Today’s free requests for this internet connection are used up; they come back at ${u}. Another connection (e.g. mobile data) has its own count.`
+      : 'Open-Meteo isn’t accepting more requests from this internet connection right now; try again in a minute.'),
     ok: 'OK',
-    limitBannerNone: 'Forecasts can’t download right now: today’s free requests for this internet connection are used up (back within 24 hours). On mobile data it works normally. Streamlines, stations and ALADIN-SI work as usual.',
     obsOld: (t) => `Station data is late: the newest is from ${t}.`,
     limHint: (u) => `Enter your own limits in ${u}. They apply at once. Change the unit above, under “Wind units”.`,
     hourly: 'Hour by hour',

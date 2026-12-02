@@ -12,8 +12,10 @@ signed bytes in base64, layout [hour][point].
 
 Usage: python3 tools/wind.py [--max-age-hours 3] [--out-dir data/wind]
 """
-import argparse, array, base64, datetime as dt, json, sys, urllib.parse, urllib.request
+import argparse, array, base64, datetime as dt, json, sys, urllib.parse
 from pathlib import Path
+
+from openmeteo import get_json  # tries again after a hung request or a full minute
 
 ROOT = Path(__file__).resolve().parent.parent
 UA = 'termika-wind/1.0 (+https://termika-hr.github.io/)'
@@ -32,8 +34,7 @@ def fetch(points):
         'hourly': ','.join(v for l in LEVELS for v in level_vars(l)), 'models': 'icon_seamless',
         'forecast_days': 7, 'timezone': 'Europe/Zagreb', 'wind_speed_unit': 'kmh',
     })
-    req = urllib.request.Request('https://api.open-meteo.com/v1/forecast?' + q, headers={'User-Agent': UA})
-    data = json.loads(urllib.request.urlopen(req, timeout=120).read())
+    data = get_json('https://api.open-meteo.com/v1/forecast?' + q, UA)
     return data if isinstance(data, list) else [data]
 
 def pack(values):
