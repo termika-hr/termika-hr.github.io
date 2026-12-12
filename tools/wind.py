@@ -14,10 +14,12 @@ Usage: python3 tools/wind.py [--max-age-hours 3] [--out-dir data/wind]
 """
 import argparse, array, base64, datetime as dt, json, sys, urllib.parse
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 from openmeteo import get_json  # tries again after a hung request or a full minute
 
 ROOT = Path(__file__).resolve().parent.parent
+TZ = ZoneInfo('Europe/Zagreb')
 UA = 'termika-wind/1.0 (+https://termika-hr.github.io/)'
 GRID = dict(lat0=42.0, lon0=13.0, dLat=0.25, dLon=0.25, nLat=21, nLon=28)
 LEVELS = ['10m', '925', '850', '700']
@@ -71,7 +73,11 @@ def main():
     locs = []
     for s in range(0, len(points), CHUNK):
         locs += fetch(points[s:s + CHUNK])
-    times_all = locs[0]['hourly']['time']
+    # Open-Meteo labels the whole answer with today's UTC offset; in the week before the clocks change the
+    # hours after the change would be an hour off (labelFix in js/meteo.js does the same for the forecasts).
+    off = dt.timedelta(seconds=locs[0].get('utc_offset_seconds', 0))
+    times_all = [(dt.datetime.fromisoformat(t).replace(tzinfo=dt.timezone.utc) - off).astimezone(TZ).strftime('%Y-%m-%dT%H:%M')
+                 for t in locs[0]['hourly']['time']]
     keep = [t for t, ts in enumerate(times_all) if int(ts[11:13]) in HOURS]
     times = [times_all[t] for t in keep]
     out.mkdir(parents=True, exist_ok=True)

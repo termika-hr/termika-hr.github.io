@@ -9,13 +9,13 @@ Prognoza za paragliding u Hrvatskoj · Paragliding forecast for Croatia (HR / EN
 - **List:** a 7-day go / caution / no-go grid for every launch, plus "where you can fly" for any day, with a 1–5 star day rating.
 - **Map:**
   - launches coloured for the chosen day or hour
-  - kk7 thermal hotspots for the season and time of day
+  - kk7 thermal hotspots for the time of day
   - live wind stations
   - tap anywhere for a forecast at that point, or save it as your own site
 - **Site page:**
   - **Day summary:** safe window, thermal top and cumulus base, thermal strength (w*), daylight hours.
   - **Reliability:**
-    - model agreement (how many of 8 models say flyable)
+    - model agreement (how many of the models that reach the day say flyable)
     - ECMWF ensemble probability (51 members) for each hour
   - **Ground wetness:** wet, damp or dry at 10:00 from a small rain-minus-evaporation bucket (ICON, 5 past days).
   - **Live conditions:** club stations on the launches (flumen.club network by PJK Flumen, used with the clubs' permission, read live from the browser via `js/clubstations.js`), the nearest DHMZ stations, airport METARs, Slovenian ARSO automatic stations and OpenWindMap (Pioupiou) launch stations.
@@ -31,13 +31,24 @@ Prognoza za paragliding u Hrvatskoj · Paragliding forecast for Croatia (HR / EN
 ## How it runs
 
 It is a static web app (PWA), with no build step and no server.
-- **Open-Meteo models and the ensemble** are fetched by the browser directly.
-- **Data browsers can't fetch themselves:** a GitHub Actions workflow (`.github/workflows/pages.yml`) runs every 30 minutes and redeploys the site. It runs:
+- **Open-Meteo models and the ensemble** are fetched by the browser directly, except the list's and map's forecast for the two default models (`tools/overview.py`, below).
+- **Prepared data:** a GitHub Actions workflow (`.github/workflows/pages.yml`) fetches what browsers can't, or what would cost every visitor the same requests, and redeploys the site. It is scheduled every 15 minutes; GitHub skips most of those runs, so the worker also starts it every 2 hours. The parts:
   - `worker/`: a Cloudflare Worker (free plan) that gathers DHMZ, METAR, ARSO and OpenWindMap every 10 minutes into KV and serves `/obs.json` with CORS; the app reads it first. Deploy from `worker/` with `CLOUDFLARE_ACCOUNT_ID=… npx wrangler deploy`.
   - `tools/obs.py`: the same stations → `data/obs.json` on every GitHub run, as the fallback
   - `tools/aladin_si.py`: ARSO ALADIN-SI GRIB, launch sites only, fetched only when a new run is out → `data/aladin-si.json`
+  - `tools/overview.py`: ALADIN-CE and ICON for all launches, about every 2 hours → `data/ov/`
+  - `tools/wind.py`: ICON wind field for the map's streamlines, about every 3 hours → `data/wind/`
 - **Visit counter:** the app sends one ping per page view to the same worker (`/hit`; nothing when the browser has Do Not Track or GPC on). The worker keeps daily totals in the D1 database `termika-stats` (EU jurisdiction; tables in `worker/schema.sql`). It stores no IP addresses, but the counting is pseudonymous rather than anonymous: see `SECURITY.md`. The totals are at `https://termika-obs.termika.workers.dev/stats?k=<key>`; the key is the worker secret `STATS_KEY` (a new one: `npx wrangler secret put STATS_KEY` in `worker/`, which goes live at once).
 - **DHMZ's ALADIN-HR** has no open data (GRIB only for a fee), so each site page links to its maps on meteo.hr.
+
+## How an hour is rated
+
+The rules are in `scoreHour` in `js/meteo.js` and explained in the app ("How Termika works it out"). Checked against measurements on 2026-12-12:
+
+- **Wind aloft** counts up to the top of thermals a pilot can use (from 1 m/s), and at least up to 200 m above the launch. It used to be at least 800 m, which made calm winter days red because of wind nobody could climb into.
+- **Gusts** are those of the hour itself: most models give the strongest gust of the hour *before* the label (`gustPast`). In sunshine ALADIN-CE, ICON and ICON-2I put gusts too far above the mean wind, so a quarter of that difference is taken off (`gustSun`; compared with three ARSO mountain stations, April to June 2026).
+- **Daylight:** whole hours from half an hour after sunrise; the last one ends by sunset.
+- **Strahinjčica and Ravna gora** (`windy` in `js/sites.js`) keep the older, stricter rules: the club stations there measured more than twice the wind of the forecast.
 
 ## Run locally
 
@@ -51,14 +62,15 @@ Open http://localhost:8765.
 ## Files
 
 - `js/meteo.js`: Open-Meteo requests, sounding physics, flyability rules (limits in `PROFILES`), day rating, stability, ensemble probability
-- `js/sites.js`: built-in launches with sources; `check: true` = direction not confirmed by a source
+- `js/sites.js`: built-in launches with sources; `check: true` = direction not confirmed by a source, `pro` = experienced pilots only, `closed` = closed to individual flying, `windy` = the models give far too little wind there
+- `js/clubstations.js`: live club stations on the launches
 - `js/app.js`: interface (list, map, site page, settings, sharing)
 - `js/map.js`: Leaflet map, loaded on first use
 - `js/theme.js`: applies the saved light/dark theme before the page paints
 - `vendor/leaflet/`: Leaflet 1.9.4, unchanged from the npm package (BSD-2-Clause, see its `LICENSE`)
 - `js/i18n.js`: Croatian and English text
 - `tools/`: data scripts for GitHub Actions (Python standard library only)
-- `sw.js`, `manifest.webmanifest`: offline support and home-screen install
+- `sw.js`, `manifest.webmanifest`: offline support and home-screen install. Raise `CACHE` in `sw.js` with every release; that is what stores the new files on phones
 - `fonts/`: Barlow and Barlow Condensed (SIL Open Font License, see `fonts/OFL.txt`)
 - `SECURITY.md`: how Termika is protected and how to report a security problem
 

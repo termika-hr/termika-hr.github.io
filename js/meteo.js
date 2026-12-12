@@ -16,14 +16,22 @@ const SURFACE_VARS = [
 // it with ECMWF after about 72 h. Its CAPE is defined differently (2-3 times what its own profile
 // gives, even at night), so Termika computes CAPE from the profile for it (`ownCape`).
 // HARMONIE-AROME and ARPEGE come from the same code family (ACCORD / Météo-France) as ALADIN.
+// Gusts, checked on archived forecasts against the mountain stations Lisca, Slavnik and Sviščaki (ARSO),
+// April to June 2026:
+// `gustPast`: the gust is the strongest of the hour before its label. HARMONIE, UKMO and GFS give the
+//   gust at the label itself; ECMWF 25 km comes every 3 hours and shows neither clearly.
+// `gustSun`: in sunshine the model puts gusts too far above the mean wind (over 15 km/h in 69 % of sunny
+//   hours with ALADIN-CE, 62 % with ICON, measured 33 %), so that difference is multiplied by this. At
+//   0.75 all three still show a little more than was measured. ARPEGE and ECMWF would then show less
+//   than measured, HARMONIE and UKMO much less, and GFS shows far too little as it is.
 export const MODELS = {
-  italia_meteo_arpae_icon_2i: { label: 'ICON-2I', org: 'ItaliaMeteo', res: '2.2 km', days: 3 },
-  chmi_aladin_seamless: { label: 'ALADIN-CE', org: 'ČHMÚ', res: '2.3 km', days: 7, fine: 3, then: 'ECMWF 9 km', ownCape: true },
+  italia_meteo_arpae_icon_2i: { label: 'ICON-2I', org: 'ItaliaMeteo', res: '2.2 km', days: 3, gustPast: true, gustSun: 0.75 },
+  chmi_aladin_seamless: { label: 'ALADIN-CE', org: 'ČHMÚ', res: '2.3 km', days: 7, fine: 3, then: 'ECMWF 9 km', ownCape: true, gustPast: true, gustSun: 0.75 },
   // Not on Open-Meteo: read from data/aladin-si.json, made by tools/aladin_si.py from ARSO's GRIB files.
   aladin_si: { label: 'ALADIN-SI', org: 'ARSO', res: '4.4 km', days: 3, local: true },
-  icon_seamless: { label: 'ICON', org: 'DWD', res: '2–7 km', days: 7 },
+  icon_seamless: { label: 'ICON', org: 'DWD', res: '2–7 km', days: 7, gustPast: true, gustSun: 0.75 },
   knmi_harmonie_arome_europe: { label: 'HARMONIE', org: 'KNMI HARMONIE-AROME', res: '5.5 km', days: 3 },
-  meteofrance_arpege_europe: { label: 'ARPEGE', org: 'Météo-France', res: '11 km', days: 4 },
+  meteofrance_arpege_europe: { label: 'ARPEGE', org: 'Météo-France', res: '11 km', days: 4, gustPast: true },
   ukmo_seamless: { label: 'UKMO', org: 'UK Met Office', res: '10 km', days: 7 },
   ecmwf_ifs025: { label: 'ECMWF', org: 'ECMWF IFS', res: '25 km', days: 7 },
   gfs_seamless: { label: 'GFS', org: 'NOAA', res: '13–25 km', days: 7 },
@@ -31,8 +39,9 @@ export const MODELS = {
 
 // Limits per pilot level. Wind in km/h. `custom` is replaced by the user's own limits (Settings).
 // `snowNoGo`: snow lying on the launch rules the hour out (for the others it's a caution).
+// `thermal`: thermals from this strength (m/s) are a caution.
 export const PROFILES = {
-  student: { wind: 15, gust: 25, spread: 15, air: 25, snowNoGo: true },
+  student: { wind: 15, gust: 25, spread: 15, air: 25, snowNoGo: true, thermal: 2 },
   pilot: { wind: 22, gust: 32, spread: 18, air: 35 },
   custom: { wind: 18, gust: 28, spread: 15, air: 30 },
 };
@@ -236,8 +245,43 @@ const TIME_RE = /^\d{4}-\d\d-\d\dT\d\d:\d\d$/, DATE_RE = /^\d{4}-\d\d-\d\d$/;
 const num = (v) => (v == null || Number.isFinite(v) ? v : null);
 const time = (v) => (v == null || TIME_RE.test(v) ? v : null);
 
+// Open-Meteo labels a whole response with the UTC offset in force when it was asked. In the week before
+// the clocks change, every hour after the change therefore carries a label that is an hour off (checked
+// 2026-12-12 on archived weeks of March and October). labelFix returns a function that turns a label into
+// the true local time, or null when the labels are right, which is nearly always.
+const zones = new Map();
+function zoneOffset(tz, ms) { // seconds ahead of UTC in this time zone at that moment
+  if (!zones.has(tz)) {
+    zones.set(tz, new Intl.DateTimeFormat('en-GB', {
+      timeZone: tz, hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric',
+    }));
+  }
+  const p = {};
+  for (const x of zones.get(tz).formatToParts(new Date(ms))) p[x.type] = +x.value;
+  return Math.round((Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute) - ms) / 60000) * 60;
+}
+function labelFix(loc) {
+  const off = loc.utc_offset_seconds, tz = loc.timezone;
+  const labels = ((loc.hourly || {}).time || []).filter((x) => typeof x === 'string' && TIME_RE.test(x));
+  if (!Number.isFinite(off) || typeof tz !== 'string' || !labels.length) return null;
+  const utc = (at) => Date.parse(at + 'Z') - off * 1000;
+  try {
+    if ([labels[0], labels[labels.length - 1]].every((at) => zoneOffset(tz, utc(at)) === off)) return null;
+    return (at) => {
+      if (at == null || !TIME_RE.test(at)) return at;
+      const ms = utc(at);
+      return new Date(ms + zoneOffset(tz, ms) * 1000).toISOString().slice(0, 16);
+    };
+  } catch (e) { return null; } // a time zone this browser doesn't know
+}
+
+// From this much sunshine (W/m², mean of the hour) the models' gusts are scaled down (gustSun in MODELS).
+const GUST_SUN_FROM = 450;
+
 export function parseLocation(loc, model) {
   const h = loc.hourly;
+  const info = MODELS[model] || {};
+  const fix = labelFix(loc) || ((at) => at);
   // With several models in one request, every column name ends in _<model>.
   const suf = 'temperature_2m' in h ? '' : '_' + model;
   const col = (k) => (Array.isArray(h[k + suf]) ? h[k + suf].map(num) : []);
@@ -259,10 +303,16 @@ export function parseLocation(loc, model) {
       });
     }
     levels.sort((a, b) => a.z - b.z);
+    // Open-Meteo's sunshine is the mean of the preceding hour, so the hour from this label on is in the
+    // next record. The same goes for the gusts of most models.
+    const next = (c) => c[i + 1] ?? c[i];
+    const sun = next(cols.shortwave_radiation);
     const rec = {
-      time: at, utc: loc.utc_offset_seconds != null ? Date.parse(at + 'Z') - loc.utc_offset_seconds * 1000 : Date.parse(at),
+      time: fix(at), utc: loc.utc_offset_seconds != null ? Date.parse(at + 'Z') - loc.utc_offset_seconds * 1000 : Date.parse(at),
       T: cols.temperature_2m[i], Td: cols.dew_point_2m[i],
-      ws: cols.wind_speed_10m[i], wd: cols.wind_direction_10m[i], gust: cols.wind_gusts_10m[i],
+      ws: cols.wind_speed_10m[i], wd: cols.wind_direction_10m[i],
+      gust: info.gustPast ? next(cols.wind_gusts_10m) : cols.wind_gusts_10m[i],
+      gustK: info.gustSun && sun >= GUST_SUN_FROM ? info.gustSun : 1,
       cape: cols.cape[i], sw: cols.shortwave_radiation[i],
       cc: cols.cloud_cover[i], ccl: cols.cloud_cover_low[i],
       pr: cols.precipitation[i], pp: cols.precipitation_probability[i],
@@ -270,7 +320,7 @@ export function parseLocation(loc, model) {
       sf: cols.snowfall[i], sd: cols.snow_depth[i],
       levels,
     };
-    if (MODELS[model]?.ownCape) rec.cape = parcelCape(rec, num(loc.elevation) ?? levels[0]?.z ?? 0);
+    if (info.ownCape) rec.cape = parcelCape(rec, num(loc.elevation) ?? levels[0]?.z ?? 0);
     return rec;
   }).filter(Boolean);
   const d = loc.daily || {};
@@ -278,13 +328,19 @@ export function parseLocation(loc, model) {
     hours,
     days: (d.time || []).map((date, i) => ({
       date,
-      sunrise: time((d['sunrise' + suf] || d.sunrise || [])[i]),
-      sunset: time((d['sunset' + suf] || d.sunset || [])[i]),
+      sunrise: fix(time((d['sunrise' + suf] || d.sunrise || [])[i])),
+      sunset: fix(time((d['sunset' + suf] || d.sunset || [])[i])),
     })).filter((x) => DATE_RE.test(x.date)),
   };
 }
 
 // ---------- analysis ----------
+
+// How far above the launch the wind aloft counts: up to the top of thermals a pilot can use, and without
+// them REACH m above the launch (slope lift). Until 2026-12 it was always at least 800 m, which ruled out
+// calm winter days because of wind nobody could climb into. On launches marked `windy` (sites.js), where
+// the models give far too little wind, it stays at 800 m.
+const REACH = 200, REACH_WINDY = 800;
 
 // Builds the sounding above the launch and lifts a surface parcel through it.
 export function analyzeHour(h, site) {
@@ -330,18 +386,20 @@ export function analyzeHour(h, site) {
 
   // Wind in the layer the pilot flies in: launch wind at the bottom, model levels above it.
   const windProf = [{ z: elev, ws: h.ws, wd: h.wd }, ...above];
-  const layerTop = Math.min(topZ, Math.max(top, elev + 800));
+  const layerTop = Math.min(topZ, site.windy ? Math.max(top, elev + REACH_WINDY)
+    : Math.max(usableThermal({ topAgl, wstar }) ? top : elev, elev + REACH));
   let airMax = { ws: 0, wd: h.wd };
-  for (let zz = elev + 100; zz <= layerTop; zz += 100) {
-    const w = windAt(windProf, zz);
+  for (let zz = elev + 100; ; zz += 100) {
+    const w = windAt(windProf, Math.min(zz, layerTop));
     if (w && w.ws > airMax.ws) airMax = w;
+    if (zz >= layerTop) break;
   }
   const lee = windAt(windProf, elev + 400);
   const at = (p) => h.levels.find((l) => l.p === p) || null;
 
   return {
     base, cu, cloudTop, open, dryTop, top, topAgl, wstar,
-    airMax, lee, l850: at(850), l700: at(700),
+    layerTop, airMax, lee, l850: at(850), l700: at(700),
     path, prof, windProf, levels: h.levels,
   };
 }
@@ -460,6 +518,8 @@ export function scoreHour(h, a, site, prof, daylight, c = weatherContext([h], [a
   }
   if (a.airMax.ws > prof.air) add(2, 'air', a.airMax.ws);
   else if (a.airMax.ws > prof.air * 0.8) add(1, 'airHigh', a.airMax.ws);
+  // As shown, to one decimal.
+  if (prof.thermal && usableThermal(a) && a.wstar >= prof.thermal - 0.05) add(1, 'strongTh', a.wstar);
   if (a.base - site.elev < 100 && (h.ccl ?? 0) >= 60) add(2, 'cloudLaunch');
   // Fog: the model's fog weather code or visibility under 1 km. These are values for the model's grid
   // cell, so they describe the valley and landing more than a launch above the fog, but a landing in
@@ -487,14 +547,21 @@ function minutes(iso) { // "2026-11-18T07:05" -> minutes after midnight
 // Full analysis of one location for one model: days with scored hours.
 export function analyzeSite(parsed, site, profKey) {
   const prof = PROFILES[profKey] || PROFILES.student;
+  // The gust that is shown and rated: in sunshine closer to the mean wind than the model says (gustSun in
+  // MODELS), except on `windy` launches. `gustModel` is the model's own figure.
+  const all = parsed.hours.map((h) => {
+    const cut = h.gustK < 1 && !site.windy && h.gust != null && h.ws != null && h.gust > h.ws;
+    return { ...h, gustModel: h.gust, gust: cut ? h.ws + h.gustK * (h.gust - h.ws) : h.gust };
+  });
   // The whole run at once: an hour's rating also depends on the hours around it.
-  const an = parsed.hours.map((h) => analyzeHour(h, site));
-  const ctx = weatherContext(parsed.hours, an);
+  const an = all.map((h) => analyzeHour(h, site));
+  const ctx = weatherContext(all, an);
   return parsed.days.map((day) => {
+    // Whole hours that count: from half an hour after sunrise, and the last one ends by sunset.
     const rise = day.sunrise ? minutes(day.sunrise) + 30 : 7 * 60;
-    const set = day.sunset ? minutes(day.sunset) - 15 : 18 * 60;
+    const set = day.sunset ? minutes(day.sunset) - 60 : 18 * 60;
     const hours = [];
-    parsed.hours.forEach((h, i) => {
+    all.forEach((h, i) => {
       if (!h.time.startsWith(day.date)) return;
       const m = minutes(h.time);
       const daylight = m >= rise && m <= set;
@@ -526,10 +593,14 @@ export function summarizeDay(hours, prof) {
   const therm = day.filter((h) => h.state !== 'no' && usableThermal(h.a));
   const pick = (f) => therm.reduce((m, h) => Math.max(m, f(h) || 0), 0);
   const state = best && best.n >= 2 ? 'go' : goHours || maybeHours >= 2 ? 'maybe' : 'no';
-  // Most common reason among the no-go hours explains a red day.
-  const counts = {};
-  for (const h of day) if (h.state === 'no') for (const r of h.reasons.filter((x) => x.sev === 2)) counts[r.key] = (counts[r.key] || 0) + 1;
-  const mainReason = Object.keys(counts).sort((a, b) => counts[b] - counts[a])[0] || null;
+  // What explains the day: on a red one the most common reason among its red hours, on a yellow one the
+  // most common caution among its yellow hours (or the red hours' reason if there are no yellow ones).
+  const common = (st, sev) => {
+    const counts = {};
+    for (const h of day) if (h.state === st) for (const r of h.reasons.filter((x) => x.sev === sev)) counts[r.key] = (counts[r.key] || 0) + 1;
+    return Object.keys(counts).sort((a, b) => counts[b] - counts[a])[0] || null;
+  };
+  const mainReason = state === 'go' ? null : (state === 'maybe' && common('maybe', 1)) || common('no', 2);
   return {
     state, window: best, goHours, maybeHours,
     topAgl: pick((h) => h.a.topAgl),
@@ -604,24 +675,33 @@ export async function fetchEnsemble(site, signal) {
 
 // Share of ensemble members that meet the basic limits (launch wind and direction, gusts, rain,
 // wind at 850 hPa) for every hour: { 'YYYY-MM-DDTHH:00': 0..1 }.
-export function ensembleProb(json, site, prof) {
+// Wind aloft: the ensemble has it only at 850 hPa (about 1500 m), often far above where the pilot flies or
+// with weaker wind than below. So each member's 850 hPa wind is scaled by how the strongest wind in the flown
+// layer compares with 850 hPa in the model on the page (`hours`, from analyzeSite). In hours which that model
+// doesn't have, it counts as it is from launches at 400 m up, and not at all from lower ones.
+export function ensembleProb(json, site, prof, hours = []) {
   const h = json.hourly || {};
+  const fix = labelFix(json) || ((at) => at);
+  const share = new Map(hours.filter((x) => x.a?.l850)
+    .map((x) => [x.time, Math.min(2, x.a.airMax.ws / Math.max(x.a.l850.ws, 10))])); // in light wind the ratio says nothing
   const members = Object.keys(h).filter((k) => k === 'wind_speed_10m' || k.startsWith('wind_speed_10m_member')).map((k) => k.slice('wind_speed_10m'.length));
   const col = (v, m) => h[v + m] || [];
   const out = {};
-  (h.time || []).forEach((time, i) => {
+  (h.time || []).forEach((label, i) => {
+    const time = fix(label), aloft = share.get(time) ?? (site.elev >= 400 ? 1 : 0);
     let n = 0, ok = 0;
     for (const m of members) {
       const ws = col('wind_speed_10m', m)[i];
       if (ws == null) continue;
       n++;
       const wd = col('wind_direction_10m', m)[i], g = col('wind_gusts_10m', m)[i];
-      const pr = col('precipitation', m)[i], w850 = col('wind_speed_850hPa', m)[i];
+      const w850 = col('wind_speed_850hPa', m)[i];
+      // Rain is the sum of the preceding hour, so the hour itself is in the next record (as in weatherContext).
+      const pr = Math.max(col('precipitation', m)[i] ?? 0, col('precipitation', m)[i + 1] ?? 0);
       let pass = ws <= prof.wind;
       if (pass && g != null) pass = g <= prof.gust && g - ws <= prof.spread;
-      if (pass && pr != null) pass = pr < 0.1;
-      // 850 hPa (about 1500 m) is in the flying layer only when the launch is high enough.
-      if (pass && w850 != null && site.elev >= 400) pass = w850 <= prof.air;
+      if (pass) pass = pr < 0.1;
+      if (pass && w850 != null) pass = w850 * aloft <= prof.air;
       if (pass && wd != null) { const di = dirIssue(ws, wd, site); pass = !di || di[0] < 2; }
       if (pass) ok++;
     }
@@ -649,16 +729,18 @@ export async function fetchGround(site, signal) {
 export function groundState(json) {
   const h = json.hourly || {}, time = h.time || [];
   const pr = h.precipitation || [], et = h.et0_fao_evapotranspiration || [];
+  const fix = labelFix(json) || ((at) => at);
   const out = {};
   let w = 0, lastRain = null;
   for (let i = 0; i < time.length; i++) {
     if (pr[i] == null) continue; // past the end of the forecast
     w = Math.min(10, Math.max(0, w * 0.99 + pr[i] - (et[i] ?? 0)));
     if (pr[i] >= 0.2) lastRain = i;
-    if (time[i].endsWith('T10:00')) {
+    const at = fix(time[i]);
+    if (at.endsWith('T10:00')) {
       let rain48 = 0;
       for (let k = Math.max(0, i - 47); k <= i; k++) rain48 += pr[k] ?? 0;
-      out[time[i].slice(0, 10)] = { w, state: w >= 3 ? 'wet' : w >= 0.7 ? 'damp' : 'dry', rain48, lastRainH: lastRain == null ? null : i - lastRain };
+      out[at.slice(0, 10)] = { w, state: w >= 3 ? 'wet' : w >= 0.7 ? 'damp' : 'dry', rain48, lastRainH: lastRain == null ? null : i - lastRain };
     }
   }
   return out;
@@ -689,7 +771,8 @@ export async function fetchWindGrid(model, signal) {
     const [vs, vd] = windVars(l);
     levels[l] = { s: locs.map((loc) => pick(loc.hourly, vs).map((x) => (x == null ? null : Math.round(x)))), d: locs.map((loc) => pick(loc.hourly, vd)) };
   }
-  return { ...g, times: locs[0].hourly.time, levels };
+  const fix = labelFix(locs[0]) || ((at) => at);
+  return { ...g, times: locs[0].hourly.time.map((at) => fix(at)), levels };
 }
 
 // u/v (km/h, toward east/north) for one level and hour, from the compact form.

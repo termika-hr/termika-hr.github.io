@@ -37,6 +37,11 @@ const LIST = [
   [122, 'Kalnik – Borje', 46.131024, 16.452994, 614, 'Paragliding klub Feniks'],
 ];
 
+// Stations whose wind sensor has stopped: they go on reporting no wind from an unchanging direction, which
+// would show as calm. Poštak: all 3,277 readings of 9-12 December 2026. Such a station shows as not sending
+// valid data until it reports any wind again (then remove it from here).
+const STUCK = [39];
+
 export const CLUB_STATIONS = LIST.map(([id, name, lat, lon, elev, org, url]) => ({ id, name, lat, lon, elev, org, url: url || CLUB_SITE }));
 
 // "2026-11-20 00:22:12" in Croatian local time -> ISO time in UTC ("2026-11-19T23:22Z").
@@ -70,6 +75,7 @@ export async function fetchClubStations(signal) {
     let t = num(r[col.TEMPERATURE]);
     if (t != null && (t < -60 || t > 60)) t = null; // -273 means no thermometer
     if (ws === 0 && !wg && !wd && t === 0) continue; // all zeros: a station sending nothing real
+    if (ws === 0 && !wg && STUCK.includes(s.id)) continue;
     out.push({
       id: 'club:' + s.id, name: s.name, src: 'club', org: s.org, url: s.url,
       lat: s.lat, lon: s.lon, elev: s.elev, time,

@@ -11,9 +11,8 @@ const $ = (s, el = document) => el.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 // Links built from data: only plain https addresses, never javascript: or the like.
 const httpsUrl = (u, fallback) => (/^https:\/\/[^\s"'<>]+$/.test(String(u ?? '')) ? u : fallback);
-// Forecasts are kept for an hour: the models update every 1–6 hours, and Open-Meteo's free tier
+// Forecasts are kept 2 hours: the models themselves update every 3–6 hours, and Open-Meteo's free tier
 // allows a limited number of requests per day for each internet connection.
-// Forecasts are kept 2 hours: the models themselves update every 3-6 hours.
 const TTL = 2 * 60 * 60 * 1000;
 // Recently opened sites stay in memory, so going back and forth costs no new requests.
 const recent = { dt: new Map(), ens: new Map(), gr: new Map(), ov: new Map() };
@@ -50,8 +49,8 @@ const S = {
   gr: null,        // rain and evaporation around the open site, for the ground wetness
   dmodel: null,    // model shown on the site page; null = main model
   hour: null,
-  bestDay: 0,
-  mapDay: 0, mapHour: 'day',
+  bestDay: null,   // day picked in "where you can fly" and on the map, as a date; null = today
+  mapDay: null, mapHour: 'day',
   mapOpts: { thermals: true, stations: true, base: 'topo', wind: false, windLevel: '850', airspace: false, ...store.get('mapOpts', {}) },
   wind: null,      // wind grid for the map's streamlines
   airspace: null,  // openAIP airspace (data/airspace.json), 'none' when not published yet
@@ -103,6 +102,26 @@ function dayParts(date) {
     weekend: d.getDay() === 0 || d.getDay() === 6,
   };
 }
+// Days are always found by their date, never by their place in the list: a forecast saved yesterday (no
+// signal this morning) starts with yesterday, and a link to "day 3" would mean another day tomorrow.
+const DAY_RE = /^\d{4}-\d\d-\d\d$/;
+function isoDay(plus = 0) {
+  const d = new Date();
+  d.setHours(12, 0, 0, 0); d.setDate(d.getDate() + plus);
+  return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+}
+// The days of a forecast from today on. One that has ended altogether is shown as it is.
+function fromToday(days) {
+  const now = isoDay(), left = (days || []).filter((d) => d.date >= now);
+  return left.length ? left : days || [];
+}
+const dayIndex = (days, date) => Math.max(0, days.findIndex((d) => d.date === date));
+// "Today", "Tomorrow" (only where asked for) or the short weekday.
+function dayName(date, tomorrow = false) {
+  if (date === isoDay()) return t().today;
+  return tomorrow && date === isoDay(1) ? t().tomorrow : dayParts(date).wd;
+}
+const ovDays = (id) => fromToday(S.ov?.days[id]);
 function timeStr(ms) {
   const d = new Date(ms), now = new Date();
   const hm = d.toLocaleTimeString(locale(), { hour: '2-digit', minute: '2-digit' });
@@ -168,10 +187,12 @@ function modelLong(k) {
 const dirsText = (dirs) => (dirs || []).map((d) => esc(dirLabel(d, S.lang))).join(', ');
 
 // ---------- routing ----------
-// #view=map · #site=<id>&day=<n> · #point=<lat>,<lon>&day=<n> · empty = list
+// #view=map · #site=<id>&day=<date> · #point=<lat>,<lon>&day=<date> · empty = list
+// `day` is a date, null when the link names none. Links shared before 2026-12 hold a number of days from today.
 function route() {
   const p = new URLSearchParams(location.hash.slice(1));
-  const day = Math.max(0, Math.min(6, +(p.get('day') || 0) || 0));
+  const d = p.get('day') || '';
+  const day = DAY_RE.test(d) && Number.isFinite(Date.parse(d + 'T12:00:00')) ? d : /^[0-6]$/.test(d) ? isoDay(+d) : null;
   if (p.get('view') === 'map') return { view: 'map', day, focus: p.get('focus') };
   const pt = (p.get('point') || '').split(',').map(Number);
   if (pt.length === 2 && pt.every(Number.isFinite) && Math.abs(pt[0]) <= 90 && Math.abs(pt[1]) <= 180) {
@@ -188,8 +209,8 @@ function currentSite(r = route()) {
   }
   return r.site ? findSite(r.site) : null;
 }
-function hrefFor(site, day = 0) {
-  return site.point ? `#point=${site.lat.toFixed(4)},${site.lon.toFixed(4)}&day=${day}` : `#site=${encodeURIComponent(site.id)}&day=${day}`;
+function hrefFor(site, day = null) {
+  return `${site.point ? `#point=${site.lat.toFixed(4)},${site.lon.toFixed(4)}` : `#site=${encodeURIComponent(site.id)}`}${day ? `&day=${day}` : ''}`;
 }
 
 // ---------- data ----------
@@ -536,8 +557,9 @@ function groundKpi(g) {
 let ensMemo = null;
 function ensFor(site) {
   if (!S.ens || S.ens.key !== siteKey(site)) return null;
-  const k = S.ens.t + '|' + S.profile + '|' + JSON.stringify(prof());
-  if (!ensMemo || ensMemo.k !== k) ensMemo = { k, ...M.ensembleProb(S.ens.raw, site, prof()) };
+  const days = siteDays(site) || [];
+  const k = [S.ens.t, S.profile, JSON.stringify(prof()), S.model, S.ov?.t, S.dt?.t].join('|');
+  if (!ensMemo || ensMemo.k !== k) ensMemo = { k, ...M.ensembleProb(S.ens.raw, site, prof(), days.flatMap((d) => d.hours)) };
   return ensMemo;
 }
 
@@ -694,44 +716,47 @@ function openNav(s, msg, ok) {
 // ---------- list view ----------
 function bestBets() {
   if (!S.ov) return '';
-  // Sites for experienced pilots only aren't suggested to students (they stay in the list of all sites).
-  const sites = allSites().filter((s) => !(s.pro && S.profile === 'student'));
-  const first = Object.values(S.ov.days)[0] || [];
+  // Launches closed to individual flying aren't suggested to anyone and those for experienced pilots only
+  // not to students (they stay in the list of all sites).
+  const sites = allSites().filter((s) => !s.closed && !(s.pro && S.profile === 'student'));
+  const first = fromToday(Object.values(S.ov.days)[0]);
   if (!first.length) return '';
-  const di = Math.min(S.bestDay, first.length - 1);
-  const goCount = (i) => sites.filter((s) => S.ov.days[s.id]?.[i]?.summary.state === 'go').length;
+  const di = dayIndex(first, S.bestDay), date = first[di].date;
+  const goCount = (i) => sites.filter((s) => ovDays(s.id)[i]?.summary.state === 'go').length;
   const chips = first.map((d, i) => {
     const p = dayParts(d.date), n = goCount(i);
-    return `<button type="button" class="chip${p.weekend ? ' wknd' : ''}" data-bestday="${i}" aria-pressed="${i === di}">${i === 0 ? t().today : i === 1 ? t().tomorrow : p.wd} <b>${p.dd}</b>${n ? `<i class="count" title="${esc(t().goCount(n))}" aria-label="${esc(t().goCount(n))}">${n}</i>` : ''}</button>`;
+    return `<button type="button" class="chip${p.weekend ? ' wknd' : ''}" data-bestday="${d.date}" aria-pressed="${i === di}">${dayName(d.date, true)} <b>${p.dd}</b>${n ? `<i class="count" title="${esc(t().goCount(n))}" aria-label="${esc(t().goCount(n))}">${n}</i>` : ''}</button>`;
   }).join('');
-  const rows = sites.map((s) => ({ s, sum: S.ov.days[s.id]?.[di]?.summary })).filter((x) => x.sum);
+  const rows = sites.map((s) => ({ s, sum: ovDays(s.id)[di]?.summary })).filter((x) => x.sum);
   // The six best first; the rest of the flyable sites on request, so none is silently left out.
   const allGo = rows.filter((x) => x.sum.state === 'go')
     .sort((a, b) => b.sum.rating - a.sum.rating || (b.sum.window?.n || 0) - (a.sum.window?.n || 0) || b.sum.topAgl - a.sum.topAgl);
   const go = S.bestAll ? allGo : allGo.slice(0, 6);
   const more = allGo.length > 6 ? `<button type="button" class="btn small best-more" data-act="best-all" aria-expanded="${!!S.bestAll}">${S.bestAll ? t().bestFewer : t().bestMore(allGo.length)}</button>` : '';
   const maybe = rows.filter((x) => x.sum.state === 'maybe');
-  const items = go.map(({ s, sum }) => `<li><a href="${hrefFor(s, di)}"><span class="dot st-go"></span><b>${esc(s.name)}</b>${stars(sum.rating)}<span class="meta num">${windowText(sum.window)}${sum.topAgl >= 150 ? ` · ${t().thermalsTo(m50(sum.top))}` : ''}</span></a></li>`).join('');
-  const caution = maybe.length ? `<p class="hint caution"><span class="dot st-maybe"></span> ${t().caution}: ${(S.bestAll ? maybe : maybe.slice(0, 8)).map(({ s }, i, arr) => `<span><a href="${hrefFor(s, di)}">${esc(s.name)}</a>${i < arr.length - 1 ? ',' : ''}</span>`).join(' ')}${!S.bestAll && maybe.length > 8 ? ` <button type="button" class="linkbtn" data-act="best-all">${t().bestMoreCaution(maybe.length - 8)}</button>` : ''}</p>` : '';
+  const items = go.map(({ s, sum }) => `<li><a href="${hrefFor(s, date)}"><span class="dot st-go"></span><b>${esc(s.name)}</b>${stars(sum.rating)}<span class="meta num">${windowText(sum.window)}${sum.topAgl >= 150 ? ` · ${t().thermalsTo(m50(sum.top))}` : ''}</span></a></li>`).join('');
+  const caution = maybe.length ? `<p class="hint caution"><span class="dot st-maybe"></span> ${t().caution}: ${(S.bestAll ? maybe : maybe.slice(0, 8)).map(({ s }, i, arr) => `<span><a href="${hrefFor(s, date)}">${esc(s.name)}</a>${i < arr.length - 1 ? ',' : ''}</span>`).join(' ')}${!S.bestAll && maybe.length > 8 ? ` <button type="button" class="linkbtn" data-act="best-all">${t().bestMoreCaution(maybe.length - 8)}</button>` : ''}</p>` : '';
   return `<section class="best"><h2>${t().best}</h2><p class="hint">${t().bestHint}</p><div class="chips" role="group">${chips}</div>
     <div class="best-day">${items ? `<ol>${items}</ol>${more}` : `<p class="none">${t().noneGo}</p>`}${caution}</div></section>`;
 }
 
+// "experienced only" or "closed to individual flying", when it applies.
+const siteTag = (s) => (s.closed ? t().closedTag : s.pro ? t().proOnly : '');
+
 function matrix() {
   if (!S.ov) return S.ovStatus === 'loading' || S.ovStatus === 'wait' ? `<p class="boot">${t().loading}</p>` : '';
   const sites = allSites();
-  const first = Object.values(S.ov.days)[0] || [];
-  const head = `<div class="mrow mhead" role="row"><div class="mname"></div>${first.map((d, i) => { const p = dayParts(d.date); return `<div class="mday${p.weekend ? ' wknd' : ''}" role="columnheader">${i === 0 ? t().today.slice(0, 5) : p.wd}<b>${p.dd}</b></div>`; }).join('')}</div>`;
+  const first = fromToday(Object.values(S.ov.days)[0]);
+  const head = `<div class="mrow mhead" role="row"><div class="mname"></div>${first.map((d) => { const p = dayParts(d.date); return `<div class="mday${p.weekend ? ' wknd' : ''}" role="columnheader">${dayName(d.date)}<b>${p.dd}</b></div>`; }).join('')}</div>`;
   const row = (s) => {
-    const days = S.ov.days[s.id] || [];
-    const cells = days.map((d, i) => {
+    const cells = ovDays(s.id).map((d) => {
       const sum = d.summary;
-      const tip = `${s.name} · ${dayParts(d.date).full}: ${t().state[sum.state]}${sum.window ? ' ' + windowText(sum.window) : ''}${sum.rating ? ' · ' + t().rating + ' ' + t().ratingOf(sum.rating) : ''}${sum.mainReason && sum.state === 'no' ? ' · ' + t().short[sum.mainReason] : ''}`;
+      const tip = `${s.name} · ${dayParts(d.date).full}: ${t().state[sum.state]}${sum.window ? ' ' + windowText(sum.window) : ''}${sum.rating ? ' · ' + t().rating + ' ' + t().ratingOf(sum.rating) : ''}${sum.mainReason ? ' · ' + t().short[sum.mainReason] : ''}`;
       const main = sum.window ? `${sum.window.from}–${sum.window.to}` : sum.state === 'maybe' ? '!' : sum.state === 'no' ? '✕' : '';
       const sub = sum.state !== 'no' && sum.topAgl >= 150 ? `<i>${m50(sum.top)}</i>` : '';
-      return `<a class="mcell st-${sum.state}" href="${hrefFor(s, i)}" title="${esc(tip)}" aria-label="${esc(tip)}">${main}${sub}</a>`;
+      return `<a class="mcell st-${sum.state}" href="${hrefFor(s, d.date)}" title="${esc(tip)}" aria-label="${esc(tip)}">${main}${sub}</a>`;
     }).join('');
-    return `<div class="mrow" role="row"><a class="mname" href="${hrefFor(s)}">${rose(s.dirs, '', false, s.dirsWarn)}<span><b>${esc(s.name)}</b><small>${Math.round(s.elev)} m · ${dirsText(s.dirs)}${s.pro ? ` · ${t().proOnly}` : ''}</small></span></a>${cells}</div>`;
+    return `<div class="mrow" role="row"><a class="mname" href="${hrefFor(s)}">${rose(s.dirs, '', false, s.dirsWarn)}<span><b>${esc(s.name)}</b><small>${Math.round(s.elev)} m · ${dirsText(s.dirs)}</small>${siteTag(s) ? `<small class="tag">${siteTag(s)}</small>` : ''}</span></a>${cells}</div>`;
   };
   const groups = [];
   const favs = sites.filter((s) => S.favs.includes(s.id));
@@ -771,11 +796,10 @@ function kk7Layer(date, hour, sunrise) {
 // Days for the map. Without a forecast (e.g. the daily request limit) the map still works:
 // the next 7 dates, sites without a rating, streamlines and stations as usual.
 function mapDays() {
-  const first = S.ov ? Object.values(S.ov.days)[0] || [] : [];
+  const first = S.ov ? fromToday(Object.values(S.ov.days)[0]) : [];
   if (first.length) return first;
   return Array.from({ length: 7 }, (_, i) => {
-    const d = new Date(Date.now() + i * 864e5);
-    const date = `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+    const date = isoDay(i);
     return { date, sunrise: null, hours: Array.from({ length: 12 }, (_, k) => ({ hour: 7 + k, daylight: true })) };
   });
 }
@@ -791,14 +815,14 @@ function nowHour() {
 // Day and hour the map shows.
 function mapSel() {
   if (S.mapHour === 'now') return { di: 0, hour: nowHour() };
-  return { di: Math.min(S.mapDay, mapDays().length - 1), hour: S.mapHour };
+  return { di: dayIndex(mapDays(), S.mapDay), hour: S.mapHour };
 }
 
 function mapView() {
   const first = mapDays();
   const di = mapSel().di;
   const day = first[di];
-  const chips = first.map((d, i) => { const p = dayParts(d.date); return `<button type="button" class="chip${p.weekend ? ' wknd' : ''}" data-mapday="${i}" aria-pressed="${i === di}">${i === 0 ? t().today : p.wd} <b>${p.dd}</b></button>`; }).join('');
+  const chips = first.map((d, i) => { const p = dayParts(d.date); return `<button type="button" class="chip${p.weekend ? ' wknd' : ''}" data-mapday="${d.date}" aria-pressed="${i === di}">${dayName(d.date)} <b>${p.dd}</b></button>`; }).join('');
   const hours = day ? day.hours.filter((h) => h.daylight).map((h) => h.hour) : [];
   const hourSel = `<label class="sel-wrap"><span class="sr">${S.lang === 'hr' ? 'Sat' : 'Hour'}</span><select id="map-hour" class="input">
       <option value="day"${S.mapHour === 'day' ? ' selected' : ''}>${t().mapAllDay}</option>
@@ -971,9 +995,9 @@ function pinWind(h, site) {
 
 function mapData() {
   const first = mapDays();
-  const { di, hour } = mapSel();
+  const { di, hour } = mapSel(), date = first[di]?.date;
   const sites = allSites().map((s) => {
-    const d = S.ov?.days[s.id]?.[di] || { hours: [], summary: { state: 'nodata', topAgl: 0, rating: 0 } };
+    const d = ovDays(s.id)[di] || { hours: [], summary: { state: 'nodata', topAgl: 0, rating: 0 } };
     const h = hour === 'day' ? null : d.hours.find((x) => x.hour === hour);
     const state = hour === 'day' ? d.summary.state : h ? h.state : 'nodata';
     const sum = d.summary;
@@ -983,7 +1007,7 @@ function mapData() {
     return {
       id: s.id, lat: s.lat, lon: s.lon, name: s.name,
       icon: `<div class="pin st-${state}">${rose(s.dirs, '', false, s.dirsWarn)}${h && h.ws != null ? pinWind(h, s) : ''}</div>`,
-      popup: `<div class="pop"><b>${esc(s.name)}</b><span class="dim">${Math.round(s.elev)} m · ${dirsText(s.dirs)}${s.pro ? ` · ${t().proOnly}` : ''}</span><span><span class="pill st-${state}">${t().state[state]}</span> ${stars(hour === 'day' ? sum.rating : 0)}</span>${info ? `<span>${info}</span>` : ''}<a href="${hrefFor(s, di)}">${t().mapOpen} →</a><button type="button" class="btn small" data-act="nav" data-id="${esc(s.id)}">${IC.nav}${t().navBtn}</button></div>`,
+      popup: `<div class="pop"><b>${esc(s.name)}</b><span class="dim">${Math.round(s.elev)} m · ${dirsText(s.dirs)}</span>${siteTag(s) ? `<span class="v-warn">${siteTag(s)}</span>` : ''}<span><span class="pill st-${state}">${t().state[state]}</span> ${stars(hour === 'day' ? sum.rating : 0)}</span>${info ? `<span>${info}</span>` : ''}<a href="${hrefFor(s, date)}">${t().mapOpen} →</a><button type="button" class="btn small" data-act="nav" data-id="${esc(s.id)}">${IC.nav}${t().navBtn}</button></div>`,
     };
   });
   const stations = S.mapOpts.stations ? freshStations().map((s) => ({
@@ -1002,7 +1026,7 @@ function mapData() {
     failText: t().mapFail,
     zoomHint: t().mapZoomHint, zoomBtn: t().mapZoomBtn,
     onAction: handleClick, // Leaflet stops clicks inside popups from reaching the document
-    pointPopup: (lat, lon) => `<div class="pop"><b>${t().mapPoint}</b><span class="dim num">${lat.toFixed(3)}, ${lon.toFixed(3)}</span><a href="#point=${lat.toFixed(4)},${lon.toFixed(4)}&day=${di}">${t().mapOpen} →</a><button type="button" class="btn small" data-act="add-site-at" data-lat="${lat.toFixed(4)}" data-lon="${lon.toFixed(4)}">${t().pointSave}</button>${S.mapOpts.airspace ? airList(lat, lon, true) : ''}</div>`,
+    pointPopup: (lat, lon) => `<div class="pop"><b>${t().mapPoint}</b><span class="dim num">${lat.toFixed(3)}, ${lon.toFixed(3)}</span><a href="#point=${lat.toFixed(4)},${lon.toFixed(4)}&day=${date}">${t().mapOpen} →</a><button type="button" class="btn small" data-act="add-site-at" data-lat="${lat.toFixed(4)}" data-lon="${lon.toFixed(4)}">${t().pointSave}</button>${S.mapOpts.airspace ? airList(lat, lon, true) : ''}</div>`,
   };
 }
 
@@ -1015,9 +1039,9 @@ function pickHour(hours, sum) {
 }
 
 // Map link from a site page: opens the map on that site, on the same day.
-function mapHrefFor(site, day = 0) {
+function mapHrefFor(site, day = null) {
   const f = site.point ? `${site.lat.toFixed(4)},${site.lon.toFixed(4)}` : encodeURIComponent(site.id);
-  return `#view=map&day=${day}&focus=${f}`;
+  return `#view=map${day ? `&day=${day}` : ''}&focus=${f}`;
 }
 function mapFocus(r) {
   if (!r.focus) return null;
@@ -1027,10 +1051,10 @@ function mapFocus(r) {
   return s ? { key: r.focus, id: s.id, lat: s.lat, lon: s.lon } : null;
 }
 
-function siteHead(site, di = 0) {
+function siteHead(site, day = null) {
   const fav = S.favs.includes(site.id);
   const actions = [
-    `<a class="btn small map-btn" href="${mapHrefFor(site, di)}">${IC.pin}${t().showOnMap}</a>`,
+    `<a class="btn small map-btn" href="${mapHrefFor(site, day)}">${IC.pin}${t().showOnMap}</a>`,
     `<button type="button" class="btn small map-btn" data-act="nav">${IC.nav}${t().navBtn}</button>`,
     `<button type="button" class="icon-btn" data-act="share-site" aria-label="${t().shareForecast}" title="${t().shareForecast}">${IC.share}</button>`,
     site.point ? `<button type="button" class="btn small" data-act="add-site-at" data-lat="${site.lat.toFixed(4)}" data-lon="${site.lon.toFixed(4)}" data-elev="${site.elev}">${t().pointSave}</button>` : '',
@@ -1128,10 +1152,18 @@ function liveSection(site) {
   return `<section class="card"><h2>${t().live}</h2><p class="hint">${t().liveHint}</p>${obsLateNote()}${down}${rows ? `<ul class="live">${rows}</ul>` : `<p class="hint" style="margin:0">${t().liveNone}</p>`}</section>`;
 }
 
-function detailView(site, di) {
-  const days = siteDays(site);
-  const head = siteHead(site, di);
-  if (!days || !days[di]) {
+// The day a launch page shows: the one in the address, else today. If that day isn't in the forecast (an
+// old link, or a page left open overnight), `missing` says so and the page shows today with a note.
+function shownDay(site, want) {
+  const days = fromToday(siteDays(site));
+  const di = dayIndex(days, want);
+  return { days, di, date: days[di]?.date || want, missing: !!want && days.length > 0 && days[di].date !== want };
+}
+
+function detailView(site, want) {
+  const { days, di, date, missing } = shownDay(site, want);
+  const head = siteHead(site, date) + (missing ? `<div class="banner" role="status">${(want < isoDay() ? t().dayPassed : t().dayAhead)(dayParts(want).full, dayParts(date).full)}</div>` : '');
+  if (!days[di]) {
     const L = S.dtStatus === 'error' && S.limit;
     const msg = L ? (shortLimit(L) ? t().loading : t().limitNote(L.kind, timeStr(L.until)))
       : S.dtStatus === 'error' && (S.ovStatus === 'error' || site.point) ? t().error(esc(S.ovError || '')) : t().loading;
@@ -1140,7 +1172,7 @@ function detailView(site, di) {
   const dm = S.dmodel && S.dt?.siteId === site.id && S.dt.days[S.dmodel] ? S.dmodel : S.model;
   const mdays = dm === S.model ? days : S.dt.days[dm];
   const baseDay = days[di];
-  const tabs = `<nav class="daytabs" role="tablist">${days.map((d, i) => { const p = dayParts(d.date); const st = (mdays.find((x) => x.date === d.date) || {}).summary?.state || 'nodata'; return `<a role="tab" class="daytab st-${st}" aria-selected="${i === di}" href="${hrefFor(site, i)}">${i === 0 ? t().today.slice(0, 5) : p.wd}<b>${p.dd}</b></a>`; }).join('')}</nav>`;
+  const tabs = `<nav class="daytabs" role="tablist">${days.map((d, i) => { const p = dayParts(d.date); const st = (mdays.find((x) => x.date === d.date) || {}).summary?.state || 'nodata'; return `<a role="tab" class="daytab st-${st}" aria-selected="${i === di}" href="${hrefFor(site, d.date)}">${dayName(d.date)}<b>${p.dd}</b></a>`; }).join('')}</nav>`;
   const modelBar = dm === S.model ? '<div id="model-bar"></div>' : `<div class="model-bar" id="model-bar"><span>${t().shown}: <b>${M.MODELS[dm].label}</b> <span class="dim">(${modelLong(dm)})</span></span><button type="button" class="btn small" data-model="">${t().backToMain(M.MODELS[S.model].label)}</button></div>`;
   const rise = baseDay.sunrise ? +baseDay.sunrise.slice(11, 13) : 7;
   const set = baseDay.sunset ? +baseDay.sunset.slice(11, 13) + 1 : 18;
@@ -1174,7 +1206,7 @@ function detailView(site, di) {
     gr ? groundKpi(gr).replace('%KT%', kt('ground', t().groundKpi)) : '',
     fg ? `<div><dt>${kt('fog', t().fogKpi)}</dt><dd class="${fg.cls}">${fg.main}<small>${fg.note}</small></dd></div>` : '',
   ]) + (S.kpiHelp && t().kpiHelp[S.kpiHelp] ? `<p class="kpi-help" id="kpi-help">${t().kpiHelp[S.kpiHelp]}</p>` : '');
-  const reasonLine = sum.state === 'no' && sum.mainReason ? `<span>${t().mainReason}: ${t().short[sum.mainReason]}</span>` : '';
+  const reasonLine = sum.mainReason ? `<span>${t().mainReason}: ${t().short[sum.mainReason]}</span>` : '';
   const sun = baseDay.sunrise && baseDay.sunset ? `<span class="dim">${t().sun} ${esc(baseDay.sunrise.slice(11, 16))}–${esc(baseDay.sunset.slice(11, 16))}</span>` : '';
   const summary = `<section class="summary st-${sum.state}"><div class="verdict"><span class="pill">${t().state[sum.state]}</span><span>${dayParts(day.date).full}</span>${reasonLine}${sun}</div>${kpis}</section>`;
   const hours = day.hours.filter((h) => h.hour >= rise && h.hour <= set);
@@ -1275,7 +1307,7 @@ function altitudeGrid(site, hours, sel) {
     return `<tr${launch ? ' class="launch-row"' : ''}><th scope="row">${label}</th>${cells}</tr>`;
   }).join('');
   const head = `<thead><tr><th scope="row"><span class="dim">${unitLabel()}</span></th>${hours.map((h) => `<th${cls(h)}><button type="button" data-hour="${h.hour}" aria-pressed="${h.hour === sel}">${pad2(h.hour)}</button></th>`).join('')}</tr></thead>`;
-  return `<section class="card"><h2>${t().alt}</h2><p class="hint">${t().altHint}</p>
+  return `<section class="card"><h2>${t().alt}</h2><p class="hint">${t().altHint} ${t().altReach(site.windy ? 800 : 200)}</p>
     <div class="table-scroll" id="ascroll"><table class="htable agrid">${head}<tbody>${rows}</tbody></table></div>
     <div class="legend alt-legend"><span><i class="sw lay-th"></i>${t().altThermal}</span><span><i class="sw lay-cu"></i>${t().altCloud}</span><span><b class="v-ok">●</b><b class="v-warn">●</b><b class="v-bad">●</b> ${t().altColors}</span></div>
   </section>`;
@@ -1293,7 +1325,7 @@ function hourDetail(site, h) {
     ? `${st.surfaceInv ? t().invSurface + ': ' : ''}${t().invText(m50(st.inv.base), m50(st.inv.top), dec1(st.inv.dT))}`
     : t().invNone;
   const facts = a ? `<dl class="facts">
-    <dt>${t().rows.wind}</dt><dd>${degLabel(h.wd, S.lang)} ${F.w(h.ws)}${h.gust != null ? `, ${t().rows.gust.toLowerCase()} ${F.w(h.gust)}` : ''}</dd>
+    <dt>${t().rows.wind}</dt><dd>${degLabel(h.wd, S.lang)} ${F.w(h.ws)}${h.gust != null ? `, ${t().rows.gust.toLowerCase()} ${F.w(h.gust)}${h.gustModel - h.gust >= 0.5 ? ` <span class="dim">(${t().gustModel(F.w(h.gustModel))})</span>` : ''}` : ''}</dd>
     <dt>${S.lang === 'hr' ? '400 m iznad starta' : '400 m above launch'}</dt><dd>${a.lee ? `${degLabel(a.lee.wd, S.lang)} ${F.w(a.lee.ws)}` : '–'}</dd>
     <dt>${t().ttop}</dt><dd>${a.topAgl >= 150 ? `${m50(a.top)} m (${t().aboveLaunch(m50(a.topAgl))})` : t().noThermals}</dd>
     <dt>${t().cbase}</dt><dd>${a.cu ? `${m50(a.base)} m${a.cloudTop ? ` → ${S.lang === 'hr' ? 'vrh oblaka' : 'cloud top'} ${a.open ? '>' : ''}${m50(a.cloudTop)} m` : ''}` : a.topAgl >= 150 ? t().blue : t().noCu}</dd>
@@ -1548,8 +1580,8 @@ async function handleClick(b) {
   if (b.dataset.lang) return setPref('lang', b.dataset.lang);
   if (b.dataset.set) return setPref(b.dataset.set, b.dataset.val);
   if (b.dataset.hour) { S.hour = +b.dataset.hour; return render(); }
-  if (b.dataset.bestday) { S.bestDay = +b.dataset.bestday; return render(); }
-  if (b.dataset.mapday) { S.mapDay = +b.dataset.mapday; S.mapHour = 'day'; return render(); }
+  if (b.dataset.bestday) { S.bestDay = b.dataset.bestday; return render(); }
+  if (b.dataset.mapday) { S.mapDay = b.dataset.mapday; S.mapHour = 'day'; return render(); }
   if (b.dataset.maplayer) { S.mapOpts[b.dataset.maplayer] = !S.mapOpts[b.dataset.maplayer]; store.set('mapOpts', S.mapOpts); return render(); }
   if (b.dataset.mapbase) { S.mapOpts.base = b.dataset.mapbase; store.set('mapOpts', S.mapOpts); return render(); }
   if (b.dataset.model !== undefined) {
@@ -1604,7 +1636,7 @@ async function handleClick(b) {
     }
   } else if (act === 'share-site') {
     const s = currentSite(), r = route();
-    if (s) openShare({ url: APP_URL + hrefFor(s, r.day), title: t().shareForecast, hint: t().shareForecastText, text: `${s.name} · Termika`, qr: false });
+    if (s) openShare({ url: APP_URL + hrefFor(s, shownDay(s, r.day).date), title: t().shareForecast, hint: t().shareForecastText, text: `${s.name} · Termika`, qr: false });
   } else if (act === 'share-send') {
     const c = S.shareCtx;
     try { await navigator.share({ title: 'Termika', text: c.text, url: c.url }); } catch (err) { /* closed */ }
@@ -1661,7 +1693,7 @@ document.addEventListener('change', (e) => {
   if (el.name === 'model') setPref('model', el.value);
   if (el.id === 'map-hour') {
     S.mapHour = el.value === 'day' || el.value === 'now' ? el.value : +el.value;
-    if (el.value === 'now') S.mapDay = 0;
+    if (el.value === 'now') S.mapDay = null;
     render();
   }
   if (el.id === 'map-wlevel') { S.mapOpts.windLevel = el.value; store.set('mapOpts', S.mapOpts); render(); }

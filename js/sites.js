@@ -8,6 +8,12 @@
 // `dirsWarn`: the clubs' marginal (yellow) sectors; with it, `dirs` are exact 22.5° sectors (see dirClass in meteo.js).
 // `check: true` marks a direction that no source states outright; confirm it with the local club.
 // `pro: true`: experienced pilots only, as the source says; the best-sites list leaves it out for students.
+// `closed: true`: closed to individual flying, as the source says; the best-sites list leaves it out.
+// `windy: true`: the models give far too little wind here. On 9-12 December 2026, from 08 to 16 h, the club
+// stations measured on average 18 km/h on Strahinjčica and 17 on Ravna gora (south), while ALADIN-CE gave 7
+// and 8 at the launch; on eight other launches the difference was 4 km/h at most. Until that is corrected
+// from more measurements, wind aloft and gusts keep the stricter rules there (analyzeHour and analyzeSite in
+// meteo.js). The north launches are on the same ridges.
 
 export const REGIONS = ['north', 'istria', 'lika', 'dalmatia'];
 // HACZ (Croatian Civil Aviation Agency, CCAA) Infolist "Parajedriličarstvo", 2013: approved launch sites
@@ -70,24 +76,24 @@ export const SITES = [
   },
   {
     id: 'ravna-gora-jug', name: 'Ravna gora – jug', region: 'north',
-    lat: 46.2710, lon: 15.9842, elev: 660, dirs: ['S', 'SSW', 'SW'], dirsWarn: ['SSE', 'WSW'],
+    lat: 46.2710, lon: 15.9842, elev: 660, dirs: ['S', 'SSW', 'SW'], dirsWarn: ['SSE', 'WSW'], windy: true,
     src: AEROTIKA(WITH_CLUB('HR XC liga, lepoglava-info.hr', 'KPJ Let Ivanec')),
     note: { hr: 'Južni start, prema Trakošćanu. Klub „Let” Ivanec.', en: 'South launch, facing Trakošćan. Club “Let”, Ivanec.' },
   },
   {
     id: 'ravna-gora-sjever', name: 'Ravna gora – sjever', region: 'north',
-    lat: 46.2830, lon: 16.0094, elev: 620, dirs: ['N', 'NNW', 'NW'], dirsWarn: ['NNE', 'WNW'],
+    lat: 46.2830, lon: 16.0094, elev: 620, dirs: ['N', 'NNW', 'NW'], dirsWarn: ['NNE', 'WNW'], windy: true,
     src: AEROTIKA(WITH_CLUB('HR XC liga, lepoglava-info.hr', 'KPJ Let Ivanec')),
     note: { hr: 'Sjeverni start, prema Višnjici. KSL „Kolibri”.', en: 'North launch, facing Višnjica. Club “Kolibri”.' },
   },
   {
     id: 'strahinjcica', name: 'Strahinjčica', region: 'north',
-    lat: 46.1853, lon: 15.8958, elev: 720, dirs: ['SE', 'SSE', 'S', 'SSW', 'SW'], dirsWarn: ['ESE', 'WSW'],
+    lat: 46.1853, lon: 15.8958, elev: 720, dirs: ['SE', 'SSE', 'S', 'SSW', 'SW'], dirsWarn: ['ESE', 'WSW'], windy: true,
     src: WITH_CLUB('HR XC liga', 'KPJ Jastreb'),
   },
   {
     id: 'strahinjcica-sjever', name: 'Strahinjčica – sjever', region: 'north',
-    lat: 46.1867, lon: 15.8851, elev: 640, dirs: ['N'],
+    lat: 46.1867, lon: 15.8851, elev: 640, dirs: ['N'], windy: true,
     src: 'HR XC liga',
   },
   {
@@ -114,7 +120,7 @@ export const SITES = [
   },
   {
     id: 'raspadalica', name: 'Raspadalica', region: 'istria',
-    lat: 45.4238, lon: 13.9982, elev: 546, dirs: ['S', 'SW'],
+    lat: 45.4238, lon: 13.9982, elev: 546, dirs: ['S', 'SW'], closed: true,
     src: 'istra.hr',
     note: { hr: 'Zatvoreno za individualno letenje (istra.hr).', en: 'Closed to individual flying (istra.hr).' },
   },
