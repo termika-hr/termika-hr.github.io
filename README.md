@@ -31,15 +31,38 @@ Prognoza za paragliding u Hrvatskoj · Paragliding forecast for Croatia (HR / EN
 ## How it runs
 
 It is a static web app (PWA), with no build step and no server.
-- **Open-Meteo models and the ensemble** are fetched by the browser directly, except the list's and map's forecast for the two default models (`tools/overview.py`, below).
+- **The list and the map** use forecasts prepared by GitHub for all eight Open-Meteo models (`tools/overview.py`, below). The browser itself asks Open-Meteo for the site pages (all models of one launch, the ensemble, ground wetness) and for the pilot's own sites, and for a whole model only when the prepared file is missing or wasn't checked for 5 hours.
 - **Prepared data:** a GitHub Actions workflow (`.github/workflows/pages.yml`) fetches what browsers can't, or what would cost every visitor the same requests, and redeploys the site. It is scheduled every 15 minutes; GitHub skips most of those runs, so the worker also starts it every 2 hours. The parts:
   - `worker/`: a Cloudflare Worker (free plan) that gathers DHMZ, METAR, ARSO and OpenWindMap every 10 minutes into KV and serves `/obs.json` with CORS; the app reads it first. Deploy from `worker/` with `CLOUDFLARE_ACCOUNT_ID=… npx wrangler deploy`.
   - `tools/obs.py`: the same stations → `data/obs.json` on every GitHub run, as the fallback
   - `tools/aladin_si.py`: ARSO ALADIN-SI GRIB, launch sites only, fetched only when a new run is out → `data/aladin-si.json`
-  - `tools/overview.py`: ALADIN-CE and ICON for all launches, about every 2 hours → `data/ov/`
-  - `tools/wind.py`: ICON wind field for the map's streamlines, about every 3 hours → `data/wind/`
+  - `tools/overview.py`: the eight Open-Meteo models for all launches, each when it has a new run → `data/ov/`
+  - `tools/wind.py`: ICON wind field for the map's streamlines, after three of its runs a day → `data/wind/`
 - **Visit counter:** the app sends one ping per page view to the same worker (`/hit`; nothing when the browser has Do Not Track or GPC on). The worker keeps daily totals in the D1 database `termika-stats` (EU jurisdiction; tables in `worker/schema.sql`). It stores no IP addresses, but the counting is pseudonymous rather than anonymous: see `SECURITY.md`. The totals are at `https://termika-obs.termika.workers.dev/stats?k=<key>`; the key is the worker secret `STATS_KEY` (a new one: `npx wrangler secret put STATS_KEY` in `worker/`, which goes live at once).
 - **DHMZ's ALADIN-HR** has no open data (GRIB only for a fee), so each site page links to its maps on meteo.hr.
+
+## Open-Meteo's limits
+
+Free use allows 600 calls a minute, 5,000 an hour, 10,000 a day and 300,000 a month, which is 9,677 a day on average. One place with up to 10 columns is one call, and more columns count in proportion (checked on 2026-12-17). GitHub's machines change their address all the time, so nothing would stop the tools from taking more; keeping within the terms is up to them.
+
+So a model is downloaded only when it has a new run, which Open-Meteo's free metadata shows, and without the columns that are always empty for it (`lacks` in `js/meteo.js`). With 46 launches:
+
+| | Calls each time | Runs downloaded (UTC) | Calls a day |
+|---|---|---|---|
+| ALADIN-CE | 262 | 00, 06, 12, 18 | 1,049 |
+| ICON | 304 | 00, 06, 12, 18 | 1,214 |
+| ICON-2I | 184 | 00, 12 | 368 |
+| HARMONIE | 184 | 3 of 24 | 552 |
+| ARPEGE | 271 | 00, 06, 12 | 814 |
+| UKMO | 304 | 00, 06, 18 | 911 |
+| ECMWF | 212 | 00, 06, 18 | 635 |
+| GFS | 308 | 00, 06, 12 | 925 |
+| Wind field (ICON) | 588 | 00, 06, 12 | 1,764 |
+| **Together** | | | **8,232** |
+
+- The runs left out come late in the evening or at night, and the next one replaces them by the morning.
+- Each further launch adds about 141 calls a day, so there is room for about 10 more. After that, fetch the wind field or some model less often.
+- A new or moved launch is downloaded alone (44 calls for all models). A change of columns downloads that model whole.
 
 ## How an hour is rated
 
@@ -55,6 +78,7 @@ The rules are in `scoreHour` in `js/meteo.js` and explained in the app ("How Ter
 ```
 python3 tools/aladin_si.py        # optional: latest ALADIN-SI run (32 MB download)
 python3 tools/obs.py              # optional: live stations
+python3 tools/overview.py         # optional: the list's forecast (starts from the files published last)
 python3 -m http.server 8765
 ```
 Open http://localhost:8765.
@@ -88,6 +112,7 @@ Open http://localhost:8765.
   - Directions: on launches with a club station, the clubs' own directions from the flumen.club network (used with permission); otherwise HR XC liga, istra.hr, visitsinj.hr, lepoglava-info.hr, visitkrizevci.hr, Nubigena. Visočica: from the terrain, to be confirmed.
   - [ZK Aerotika](https://www.zkaerotika.hr/) (Zagreb) lists good (green) and marginal (yellow) directions for eight launches on its Meteo page. Compared on 2026-11-28, they match Termika's for Ravna gora (both launches), Bjelopolje, Tribalj and Gašparac, and those site pages cite it. They differ for Japetić, Kalnik and Ivanščica, which keep the directions of the club whose station is on the launch. Its "Buzet" names no launch.
   - CCAA (HACZ) Infolist "Parajedriličarstvo" (2013): approved launch sites; ten launches added from it on 2026-11-22 (Sljeme – Glistin, Mali Kalnik, Pliš, Lič, Učka – vrh, Svilaja, Omiš – Borak, Biokovo – Pržinovac and Miletin Bor, Hum on Vis) and Greda's directions (S, SW). Where it gives no direction, or its position doesn't match the terrain, the site is marked 'check'.
+  - Five launches added on 2026-12-17: Kaštelir (position and height: paragliding.hr; direction: [GoHanggliding wiki](https://gohanggliding.net/), GFDL), Motovun (position, directions and rules: [PJK Paragliding Istra](https://www.istraparagliding.com/visiting-pilots.html)), Brest pod Učkom (GoHanggliding wiki), and Breg (Labin) and Preseka (position: © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors, ODbL; direction from a terrain model, marked 'check'). Nothing was taken from Paragliding Map, whose terms forbid it.
   - Heights of the school sites: Copernicus 90 m terrain model.
 
 Termika helps with planning. The decision to fly is made at launch.

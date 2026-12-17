@@ -21,6 +21,13 @@ export const REGIONS = ['north', 'istria', 'lika', 'dalmatia'];
 // direction, the direction comes from the terrain slope (and the landing field) and is marked `check`.
 const CCAA = { hr: 'HACZ (CCAA) Infolist Parajedriličarstvo, 2013.', en: 'CCAA Infolist Paragliding, 2013' };
 const CCAA_TERRAIN = { hr: 'HACZ (CCAA) Infolist Parajedriličarstvo, 2013.; smjer iz modela terena', en: 'CCAA Infolist Paragliding, 2013; direction from a terrain model' };
+// OpenStreetMap (ODbL), compared on 2026-12-17: launches mapped there that Termika lacked. Nobody but the
+// mappers vouches for them, so they are marked `check` and the note says so. Left out for want of a position
+// or an agreed direction: Veli Mlun and Tićarija (istra.hr gives no coordinates), Pećnik (one source says
+// NW-NE, another E-SE), Trnavac near Plitvice (no sign that it is a launch).
+const OSM_TERRAIN = { hr: '© OpenStreetMap contributors (položaj i visina); smjer iz modela terena', en: '© OpenStreetMap contributors (position and height); direction from a terrain model' };
+const OSM_TERRAIN_H = { hr: '© OpenStreetMap contributors (položaj); visina i smjer iz modela terena', en: '© OpenStreetMap contributors (position); height and direction from a terrain model' };
+const OSM_ONLY = { hr: 'Ucrtano samo u OpenStreetMapu: kod lokalnog kluba provjeri leti li se ovdje još i smije li se.', en: 'Mapped only in OpenStreetMap: ask the local club whether it is still flown and allowed.' };
 const CLUB = (who) => ({ hr: `klupska mreža flumen.club (${who})`, en: `club network flumen.club (${who})` });
 // ZK Aerotika (Zagreb) lists the good (green) and marginal (yellow) directions of eight launches on
 // zkaerotika.hr/meteorologija/meteo, in 8 points. Compared 2026-11-28: the same as Termika's for Ravna gora
@@ -137,9 +144,39 @@ export const SITES = [
     note: { hr: 'U Parku prirode Učka.', en: 'Inside Učka Nature Park.' },
   },
   {
+    id: 'kastelir', name: 'Kaštelir', region: 'istria',
+    lat: 45.3308, lon: 13.6682, elev: 163, dirs: ['W'],
+    src: { hr: 'paragliding.hr (koordinate i visina); smjer: GoHanggliding wiki; položaj potvrđen u OpenStreetMapu', en: 'paragliding.hr (coordinates and height); direction: GoHanggliding wiki; position confirmed in OpenStreetMap' },
+    note: { hr: 'Vrlo ravan start. Sletište je u dolini Mirne.', en: 'Very flat launch. Landing in the Mirna valley.' },
+  },
+  {
+    id: 'motovun', name: 'Motovun', region: 'istria',
+    lat: 45.3369, lon: 13.8280, elev: 252, dirs: ['SW', 'W', 'NW'],
+    src: { hr: 'PJK Paragliding Istra (položaj, smjerovi, pravila); visina: paragliding.hr', en: 'PJK Paragliding Istra (position, directions, rules); height: paragliding.hr' },
+    note: { hr: 'Strm i uzak start ispod gradskih zidina, na zemljištu koje je zakupio klub PJK Paragliding Istra: javi se klubu. Po istoku i sjeveroistoku start je u rotoru, a vjetrulja može pokazivati dobar smjer. Na startu puše slabije nego iznad brda.', en: 'Steep, narrow launch below the town walls, on land leased by the club PJK Paragliding Istra: contact the club. In easterly and north-easterly wind the launch is in rotor, though the windsock may show a good direction. The wind on launch is weaker than above the hill.' },
+  },
+  {
+    id: 'brest-ucka', name: 'Brest pod Učkom', region: 'istria',
+    lat: 45.3320, lon: 14.1485, elev: 556, dirs: ['SW'],
+    src: { hr: 'GoHanggliding wiki; smjer odgovara modelu terena', en: 'GoHanggliding wiki; the direction matches the terrain model' },
+    note: { hr: 'Sletište je jugozapadno od starta, na oko 250 m. Prije leta provjeri pravila kod lokalnog kluba.', en: 'Landing south-west of the launch, at about 250 m. Check the rules with the local club before flying.' },
+  },
+  {
+    id: 'breg-labin', name: 'Breg (Labin)', region: 'istria',
+    lat: 45.0622, lon: 14.0784, elev: 293, dirs: ['W'], check: true,
+    src: OSM_TERRAIN,
+    note: OSM_ONLY,
+  },
+  {
     id: 'plesivica', name: 'Plešivica', region: 'north',
     lat: 45.7372, lon: 15.6681, elev: 779, dirs: ['SSE', 'S'], dirsWarn: ['ESE', 'SE', 'SSW'],
     src: CLUB('PJK Zagreb'),
+  },
+  {
+    id: 'preseka', name: 'Preseka (Plešivica)', region: 'north',
+    lat: 45.7505, lon: 15.6467, elev: 695, dirs: ['E'], check: true,
+    src: OSM_TERRAIN_H,
+    note: OSM_ONLY,
   },
   {
     id: 'jugovec', name: 'Jugovec', region: 'north',

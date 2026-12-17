@@ -1,6 +1,6 @@
 // Termika service worker: keeps the app usable offline and on a weak signal. Forecast data is cached by
 // the app itself. Raise the number with every release: the files below are stored only when it changes.
-const CACHE = 'termika-v77';
+const CACHE = 'termika-v78';
 const SHELL = [
   './', 'index.html', 'manifest.webmanifest',
   'css/app.css', 'css/fonts.css',

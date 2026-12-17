@@ -24,16 +24,19 @@ const SURFACE_VARS = [
 //   hours with ALADIN-CE, 62 % with ICON, measured 33 %), so that difference is multiplied by this. At
 //   0.75 all three still show a little more than was measured. ARPEGE and ECMWF would then show less
 //   than measured, HARMONIE and UKMO much less, and GFS shows far too little as it is.
+// `lacks`: columns and pressure levels (hPa) that are always empty for this model at Open-Meteo. A download
+//   of one model leaves them out (hourlyVars), because an empty column counts toward the limits like any other.
+//   Keep each model on one line: tools/overview.py reads the names and `lacks` from here.
 export const MODELS = {
-  italia_meteo_arpae_icon_2i: { label: 'ICON-2I', org: 'ItaliaMeteo', res: '2.2 km', days: 3, gustPast: true, gustSun: 0.75 },
-  chmi_aladin_seamless: { label: 'ALADIN-CE', org: 'ČHMÚ', res: '2.3 km', days: 7, fine: 3, then: 'ECMWF 9 km', ownCape: true, gustPast: true, gustSun: 0.75 },
+  italia_meteo_arpae_icon_2i: { label: 'ICON-2I', org: 'ItaliaMeteo', res: '2.2 km', days: 3, gustPast: true, gustSun: 0.75, lacks: ['precipitation_probability', 'visibility', 975, 950, 900, 800, 600] },
+  chmi_aladin_seamless: { label: 'ALADIN-CE', org: 'ČHMÚ', res: '2.3 km', days: 7, fine: 3, then: 'ECMWF 9 km', ownCape: true, gustPast: true, gustSun: 0.75, lacks: [975, 900] },
   // Not on Open-Meteo: read from data/aladin-si.json, made by tools/aladin_si.py from ARSO's GRIB files.
   aladin_si: { label: 'ALADIN-SI', org: 'ARSO', res: '4.4 km', days: 3, local: true },
-  icon_seamless: { label: 'ICON', org: 'DWD', res: '2–7 km', days: 7, gustPast: true, gustSun: 0.75 },
-  knmi_harmonie_arome_europe: { label: 'HARMONIE', org: 'KNMI HARMONIE-AROME', res: '5.5 km', days: 3 },
-  meteofrance_arpege_europe: { label: 'ARPEGE', org: 'Météo-France', res: '11 km', days: 4, gustPast: true },
-  ukmo_seamless: { label: 'UKMO', org: 'UK Met Office', res: '10 km', days: 7 },
-  ecmwf_ifs025: { label: 'ECMWF', org: 'ECMWF IFS', res: '25 km', days: 7 },
+  icon_seamless: { label: 'ICON', org: 'DWD', res: '2–7 km', days: 7, gustPast: true, gustSun: 0.75, lacks: ['visibility'] },
+  knmi_harmonie_arome_europe: { label: 'HARMONIE', org: 'KNMI HARMONIE-AROME', res: '5.5 km', days: 3, lacks: ['cape', 'precipitation_probability', 975, 950, 900, 800, 600] },
+  meteofrance_arpege_europe: { label: 'ARPEGE', org: 'Météo-France', res: '11 km', days: 4, gustPast: true, lacks: ['precipitation_probability', 'visibility', 'snow_depth', 975] },
+  ukmo_seamless: { label: 'UKMO', org: 'UK Met Office', res: '10 km', days: 7, lacks: ['snow_depth'] },
+  ecmwf_ifs025: { label: 'ECMWF', org: 'ECMWF IFS', res: '25 km', days: 7, lacks: ['visibility', 975, 950, 900, 800] },
   gfs_seamless: { label: 'GFS', org: 'NOAA', res: '13–25 km', days: 7 },
 };
 
@@ -54,9 +57,11 @@ export const DIR_DEG = {
   S: 180, SSW: 202.5, SW: 225, WSW: 247.5, W: 270, WNW: 292.5, NW: 315, NNW: 337.5,
 };
 
-export function hourlyVars() {
-  const v = [...SURFACE_VARS];
-  for (const l of LEVELS) for (const k of LEVEL_VARS) v.push(`${k}_${l}hPa`);
+// The columns to ask for: all of them, or for a single model only those it has.
+export function hourlyVars(model = null) {
+  const lacks = MODELS[model]?.lacks || [];
+  const v = SURFACE_VARS.filter((k) => !lacks.includes(k));
+  for (const l of LEVELS) if (!lacks.includes(l)) for (const k of LEVEL_VARS) v.push(`${k}_${l}hPa`);
   return v;
 }
 
@@ -65,7 +70,7 @@ export function forecastUrl(sites, models) {
     latitude: sites.map((s) => s.lat.toFixed(4)).join(','),
     longitude: sites.map((s) => s.lon.toFixed(4)).join(','),
     elevation: sites.map((s) => Math.round(s.elev)).join(','),
-    hourly: hourlyVars().join(','),
+    hourly: hourlyVars(models.length === 1 ? models[0] : null).join(','),
     daily: 'sunrise,sunset',
     models: models.join(','),
     forecast_days: '7',
@@ -801,8 +806,8 @@ export async function apiError(res) {
 
 // Open-Meteo's free service counts the requests of each internet connection (IP address) in fixed
 // windows: 600 a minute, 5,000 an hour and 10,000 a day (UTC). Requests are weighed: a place with up
-// to 10 variables counts 1, with Termika's 67 variables 6.7, so one model for all 41 built-in sites
-// counts about 275 and a site page's eight models about 54. A refused request costs nothing.
+// to 10 variables counts 1, with Termika's 67 variables 6.7, so a site page's eight models count about 54
+// and one model for all 46 built-in sites 184 to 308 (hourlyVars). A refused request costs nothing.
 // Its reason names the full window ("Minutely API request limit exceeded…", "Hourly …", "Daily …",
 // "Too many concurrent requests"); X-RateLimit-Reset (Unix seconds) says when it opens again.
 // Source: open-meteo/open-meteo, RateLimiter.swift and ForecastApiResult.swift; checked 2026-12-02.

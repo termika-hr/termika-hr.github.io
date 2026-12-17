@@ -216,27 +216,27 @@ function hrefFor(site, day = null) {
 // ---------- data ----------
 function siteKey(s) { return [s.id, s.lat, s.lon, s.elev, (s.dirs || []).join('')].join(':'); }
 
-// The forecast for all sites with the main model. For a model GitHub doesn't prepare (below), one
-// download weighs about 275 Open-Meteo requests from the pilot's own connection, which may send
-// 600 a minute, 5,000 an hour and 10,000 a day (M.rateLimit). So every model downloaded stays in
-// memory, about 4 MB each (the last one also on the phone): switching back to it costs nothing.
+// The forecast for all sites with the main model. Every model loaded stays in memory, about 4 MB
+// each (the last one also on the phone), so switching back to it costs nothing.
 const OV_KEEP = M.OM_MODELS().length;
-// For the main models GitHub prepares the forecast of all built-in sites every ~2 hours
+// GitHub prepares the forecast of all built-in sites for every model when it has a new run
 // (tools/overview.py), so the list and the map cost no Open-Meteo requests: only the pilot's own
-// sites (or a site moved since) are asked for. Older than 4 hours, the app asks Open-Meteo.
-const PREPARED = ['chmi_aladin_seamless', 'icon_seamless'];
-const PREP_MAX_AGE = 4 * 3600e3, PREP_CHECK = 30 * 60e3;
+// sites (or a site moved since) are asked for. A run stays the newest for 6 hours and more, so the
+// file counts by the moment GitHub last checked it (every ~2 hours): when that is over 5 hours ago,
+// the preparation has stopped and the app asks Open-Meteo itself. One model for all sites then weighs
+// 184 to 308 requests from the pilot's own connection, which may send 600 a minute, 5,000 an hour and
+// 10,000 a day (M.rateLimit).
+const PREP_MAX_AGE = 5 * 3600e3, PREP_CHECK = 30 * 60e3;
+const prepFresh = (doc) => Date.now() - Date.parse(doc.checked || doc.generated) < PREP_MAX_AGE;
 const fkey = (s) => `${s.lat.toFixed(4)},${s.lon.toFixed(4)},${Math.round(s.elev)}`;
 async function preparedOverview(sites, model) {
-  if (!PREPARED.includes(model)) return null;
   let doc;
   try {
     const r = await fetch(`data/ov/${model}.json`, { cache: 'no-cache' });
     if (!r.ok) return null;
     doc = await r.json();
   } catch (e) { return null; }
-  const t = Date.parse(doc.generated);
-  if (!(Date.now() - t < PREP_MAX_AGE)) return null;
+  if (!prepFresh(doc)) return null;
   const byKey = new Map(doc.keys.map((k, i) => [k, doc.raw[i]]));
   const raw = sites.map((s) => byKey.get(fkey(s)) || null);
   const missing = sites.filter((s, i) => !raw[i]);
@@ -247,7 +247,7 @@ async function preparedOverview(sites, model) {
       let j = 0; raw.forEach((x, i) => { if (!x) raw[i] = extra[j++]; });
     } catch (e) { limit = e.limit || null; } // those sites stay empty; the rest is shown
   }
-  return { t, raw, limit, asked: missing.length > 0 };
+  return { t: Date.parse(doc.generated), raw, limit, asked: missing.length > 0 };
 }
 
 // ---------- Open-Meteo's limits ----------
@@ -612,7 +612,7 @@ function limitBanner() {
   const shown = S.ov ? label(S.ov.model) : '';
   const text = shortLimit(L)
     ? t().limitWait(L.kind, S.ovWait && S.ovWait !== S.ov?.model ? label(S.ovWait) : '', shown, `<b id="limit-s">${limitSecs()}</b>`)
-    : t().limitLong(L.kind, timeStr(L.until), shown, S.ov ? timeStr(S.ov.t) : '');
+    : t().limitLong(L.kind, timeStr(L.until), shown, S.ov ? timeStr(S.ov.t) : '', !!S.ov?.prep && S.ovStatus !== 'limited');
   return `<div class="banner banner-row" role="status"><span>${text}</span><button type="button" class="btn small" data-act="limit-hide">${t().ok}</button></div>`;
 }
 
@@ -749,7 +749,9 @@ function matrix() {
   const first = fromToday(Object.values(S.ov.days)[0]);
   const head = `<div class="mrow mhead" role="row"><div class="mname"></div>${first.map((d) => { const p = dayParts(d.date); return `<div class="mday${p.weekend ? ' wknd' : ''}" role="columnheader">${dayName(d.date)}<b>${p.dd}</b></div>`; }).join('')}</div>`;
   const row = (s) => {
-    const cells = ovDays(s.id).map((d) => {
+    // No further than the heading: the pilot's own site, downloaded after midnight, can reach a day
+    // beyond the launches prepared before it.
+    const cells = ovDays(s.id).slice(0, first.length).map((d) => {
       const sum = d.summary;
       const tip = `${s.name} · ${dayParts(d.date).full}: ${t().state[sum.state]}${sum.window ? ' ' + windowText(sum.window) : ''}${sum.rating ? ' · ' + t().rating + ' ' + t().ratingOf(sum.rating) : ''}${sum.mainReason ? ' · ' + t().short[sum.mainReason] : ''}`;
       const main = sum.window ? `${sum.window.from}–${sum.window.to}` : sum.state === 'maybe' ? '!' : sum.state === 'no' ? '✕' : '';
@@ -859,9 +861,8 @@ function windAnimOn() {
 }
 // GitHub prepares the wind field a few times a day (tools/wind.py: ICON 0.25° for the whole
 // area; tools/aladin_si.py: ALADIN-SI ~9 km over the north) as static files, so streamlines
-// cost no forecast requests. Only when those files are missing or older than 8 hours does
-// the browser download a coarser field from Open-Meteo itself.
-const WIND_FRESH = 8 * 3600e3;
+// cost no forecast requests. Only when those files are missing or no longer looked after
+// (prepFresh) does the browser download a coarser field from Open-Meteo itself.
 function windModel() { const m = M.MODELS[S.model]; return m.local || m.fine ? 'icon_seamless' : S.model; }
 function windKey() { return `static|${S.mapOpts.windLevel}`; }
 async function getJson(url) {
@@ -881,7 +882,7 @@ async function loadWind() {
   let icon = null, aladin = null;
   try {
     icon = unpackWind(await getJson(`data/wind/icon-${level}.json`));
-    if (Date.now() - Date.parse(icon.generated) > WIND_FRESH) icon = null;
+    if (!prepFresh(icon)) icon = null;
   } catch (e) { icon = null; }
   try {
     aladin = unpackWind(await getJson(`data/wind/aladin-${level}.json`));
