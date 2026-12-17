@@ -38,6 +38,7 @@ It is a static web app (PWA), with no build step and no server.
   - `tools/aladin_si.py`: ARSO ALADIN-SI GRIB, launch sites only, fetched only when a new run is out → `data/aladin-si.json`
   - `tools/overview.py`: the eight Open-Meteo models for all launches, each when it has a new run → `data/ov/`
   - `tools/wind.py`: ICON wind field for the map's streamlines, after three of its runs a day → `data/wind/`
+  - `tools/openmeteo.py`: the requests of these two to Open-Meteo. They go to its European server, which has new runs earlier and answers faster than the American ones, where GitHub's machines would end up.
 - **Visit counter:** the app sends one ping per page view to the same worker (`/hit`; nothing when the browser has Do Not Track or GPC on). The worker keeps daily totals in the D1 database `termika-stats` (EU jurisdiction; tables in `worker/schema.sql`). It stores no IP addresses, but the counting is pseudonymous rather than anonymous: see `SECURITY.md`. The totals are at `https://termika-obs.termika.workers.dev/stats?k=<key>`; the key is the worker secret `STATS_KEY` (a new one: `npx wrangler secret put STATS_KEY` in `worker/`, which goes live at once).
 - **DHMZ's ALADIN-HR** has no open data (GRIB only for a fee), so each site page links to its maps on meteo.hr.
 

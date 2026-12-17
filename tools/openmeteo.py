@@ -11,19 +11,30 @@ What goes wrong there, seen in the Actions logs:
 - An answer that doesn't come, breaks off or is a server error may have cost calls: three tries in all.
 Nothing is tried again once a tool has run for BUDGET seconds, so the job stays inside its time limit.
 
+Which server: Open-Meteo's DNS sends everyone to the nearest one, so GitHub's machines get one in America.
+Those copy a run from an archive once it is complete there. On 8-17 December 2026 that took a few minutes
+for most models, but usually half an hour for GFS and an hour and a half for UKMO, and on the 17th an hour
+and 40 minutes for ALADIN-CE, which then took over six minutes to download (Europe: under a second). So the
+tools ask for the server that a visitor from Croatia gets (european), and take the nearest one only when that
+one can't be reached. A tool stays with one server, so that the runs it is told of are those it downloads.
+
 When to download at all: Open-Meteo is free up to 10,000 calls a day (300,000 a month). With eight models
 for every launch a fixed rhythm of two hours would take about 33,000. But a model has something new only
 2-4 times a day, so the tools ask which run is the newest (latest_run, which costs nothing) and download
 only when there is one (due). How much that takes is in README.md, "Open-Meteo's limits".
 """
-import datetime as dt, http.client, json, ssl, sys, time, urllib.parse
+import datetime as dt, http.client, json, socket, ssl, sys, time, urllib.parse, urllib.request
 
 START = time.monotonic()
 BUDGET = 240  # seconds; the first try of a request always runs
 HANG = 8      # seconds for a new connection, which normally takes less than one
 KEEP = 70     # seconds an idle connection is used again (theirs was still open after that on 2026-12-17)
 
-_open = None  # the connection the last request left open, and since when
+CROATIA = '93.136.0.0/16'  # a Croatian network (Hrvatski Telekom), only for the question to DNS
+TLS = ssl.create_default_context()
+
+_server = None  # the address of the server this tool uses, known from the first connection that works
+_open = None    # the connection the last request left open, and since when
 
 UTC = dt.timezone.utc
 HOUR = dt.timedelta(hours=1)
@@ -86,19 +97,36 @@ def time_for(wait):
     """Whether a wait of so many seconds still fits into this tool's time."""
     return time.monotonic() - START + wait < BUDGET
 
+def european(host):
+    """The address that DNS gives for a server in Croatia, or None when that can't be found out."""
+    q = urllib.parse.urlencode({'name': host, 'type': 'A', 'edns_client_subnet': CROATIA})
+    try:
+        with urllib.request.urlopen('https://dns.google/resolve?' + q, timeout=10) as res:
+            return next(a['data'] for a in json.loads(res.read())['Answer'] if a['type'] == 1)
+    except Exception as e:
+        print(f'{host}: address of the European server unknown ({e})', file=sys.stderr)
+        return None
+
 def connect(host, port):
-    """A new connection, ready for a request."""
+    """A new connection, ready for a request: to the server used before, or else four tries in Europe, then the nearest."""
+    global _server
+    places = [_server] if _server else [a for a in [european(host)] * 4 if a] + [host]
     while True:
-        conn = http.client.HTTPSConnection(host, port, timeout=HANG)
+        where = places.pop(0) if len(places) > 1 else places[0]
+        conn = http.client.HTTPSConnection(host, port)
         try:
-            conn.connect()  # TCP and the TLS handshake
-            return conn
+            sock = socket.create_connection((where, port), HANG)
+            conn.sock = TLS.wrap_socket(sock, server_hostname=host)
         except OSError as e:
-            conn.close()
             if not time_for(2 + HANG):
                 raise
-            print(f'Open-Meteo: no connection ({e}); trying again', file=sys.stderr)
+            print(f'Open-Meteo: no connection to {where} ({e}); trying again', file=sys.stderr)
             time.sleep(2)
+            continue
+        if not _server:
+            _server = conn.sock.getpeername()[0]
+            print(f'Open-Meteo: using the server {_server}' + ('' if where == host else ' in Europe'), file=sys.stderr)
+        return conn
 
 def ask(url, user_agent, read):
     """One GET request, over the connection that is still open if there is one: (status, headers, body)."""
