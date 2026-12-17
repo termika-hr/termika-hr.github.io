@@ -1,27 +1,29 @@
 """Requests to Open-Meteo for the tools that prepare data in GitHub Actions (overview.py, wind.py).
 
-What went wrong there (Actions logs of 1-2 December 2026, 5 of 7 runs):
-- The first connection to Open-Meteo in a run sometimes didn't finish its TLS handshake. The
-  request then hung until its timeout (2-3 minutes) and that file wasn't refreshed, though the
-  next request of the same run went through. Now the handshake gets 20 seconds, and a request
-  that hangs or breaks off is tried again.
-- In runs that also fetched the wind field, the second model was refused with HTTP 429. Open-Meteo
-  counts requests by weight: the wind field weighs 588 and the forecast of all launches weighed
-  about 275 per model then, so the wind field and the first model came to 863 in one minute, more
-  than the 600 a minute it takes free from one address (the log showed only "HTTP 429"; the reason
-  is printed from now on). A refused request costs nothing, so now the tool waits until the minute
-  opens (X-RateLimit-Reset) and asks again. Hour and day limits are not waited for.
-Retries stop once a tool has run for BUDGET seconds, so the job stays well inside its time limit.
+What goes wrong there, seen in the Actions logs:
+- New connections often hang before the TLS handshake ends, and then nothing more comes (5 of 7 runs on
+  1-2 December 2026; 8 of about 30 connections on 17 December, when ICON and GFS were given up after three
+  tries). Nothing has been asked by then, so another try costs only time: a connection gets HANG seconds
+  and is tried again until the tool's time is up. One that works stays open for the next requests.
+- Open-Meteo takes 600 calls a minute free from one address, and the wind field with one model is already
+  more. A refused request (HTTP 429) costs nothing, so the tool waits until the minute opens
+  (X-RateLimit-Reset) and asks again, as often as its time allows. Hour and day limits are not waited for.
+- An answer that doesn't come, breaks off or is a server error may have cost calls: three tries in all.
+Nothing is tried again once a tool has run for BUDGET seconds, so the job stays inside its time limit.
 
 When to download at all: Open-Meteo is free up to 10,000 calls a day (300,000 a month). With eight models
 for every launch a fixed rhythm of two hours would take about 33,000. But a model has something new only
 2-4 times a day, so the tools ask which run is the newest (latest_run, which costs nothing) and download
 only when there is one (due). How much that takes is in README.md, "Open-Meteo's limits".
 """
-import datetime as dt, http.client, json, sys, time, urllib.parse, urllib.request
+import datetime as dt, http.client, json, ssl, sys, time, urllib.parse
 
 START = time.monotonic()
 BUDGET = 240  # seconds; the first try of a request always runs
+HANG = 8      # seconds for a new connection, which normally takes less than one
+KEEP = 70     # seconds an idle connection is used again (theirs was still open after that on 2026-12-17)
+
+_open = None  # the connection the last request left open, and since when
 
 UTC = dt.timezone.utc
 HOUR = dt.timedelta(hours=1)
@@ -41,9 +43,12 @@ def latest_run(folder, user_agent):
     url = f'https://api.open-meteo.com/data/{folder}/static/meta.json'
     for attempt in (1, 2):
         try:
-            req = urllib.request.Request(url, headers={'User-Agent': user_agent, 'Accept': 'application/json'})
-            with urllib.request.urlopen(req, timeout=20) as res:
-                d = json.loads(res.read())
+            status, headers, body = ask(url, user_agent, 20)
+            if status in (301, 302, 307, 308):
+                status, headers, body = ask(urllib.parse.urljoin(url, headers['Location']), user_agent, 20)
+            if status != 200:
+                raise ValueError(f'HTTP {status}')
+            d = json.loads(body)
             at = lambda k: dt.datetime.fromtimestamp(d[k], UTC)
             return at('last_run_initialisation_time'), at('last_run_availability_time') + dt.timedelta(minutes=10)
         except (OSError, http.client.HTTPException, ValueError, KeyError, TypeError) as e:
@@ -81,39 +86,72 @@ def time_for(wait):
     """Whether a wait of so many seconds still fits into this tool's time."""
     return time.monotonic() - START + wait < BUDGET
 
-def again(attempt, tries, wait):
-    """Whether to try once more after waiting `wait` seconds."""
-    return attempt < tries and time_for(wait)
-
-def get_json(url, user_agent, tries=3, handshake=20, read=180):
-    """GET a JSON document from Open-Meteo, trying again as described above."""
-    u = urllib.parse.urlsplit(url)
-    path = u.path + ('?' + u.query if u.query else '')
-    for attempt in range(1, tries + 1):
-        conn = http.client.HTTPSConnection(u.hostname, u.port or 443, timeout=handshake)
+def connect(host, port):
+    """A new connection, ready for a request."""
+    while True:
+        conn = http.client.HTTPSConnection(host, port, timeout=HANG)
         try:
-            conn.connect()               # TCP and TLS handshake: these get `handshake` seconds
-            conn.sock.settimeout(read)   # the answer for 46 places can take a while to start
-            conn.request('GET', path, headers={'User-Agent': user_agent, 'Accept': 'application/json'})
+            conn.connect()  # TCP and the TLS handshake
+            return conn
+        except OSError as e:
+            conn.close()
+            if not time_for(2 + HANG):
+                raise
+            print(f'Open-Meteo: no connection ({e}); trying again', file=sys.stderr)
+            time.sleep(2)
+
+def ask(url, user_agent, read):
+    """One GET request, over the connection that is still open if there is one: (status, headers, body)."""
+    global _open
+    u = urllib.parse.urlsplit(url)
+    (conn, since), _open = _open or (None, 0), None
+    if conn and (conn.host != u.hostname or time.monotonic() - since > KEEP):
+        conn.close()
+        conn = None
+    while True:
+        kept = conn is not None
+        conn = conn or connect(u.hostname, u.port or 443)
+        try:
+            conn.sock.settimeout(read)
+            conn.request('GET', u.path + ('?' + u.query if u.query else ''),
+                         headers={'User-Agent': user_agent, 'Accept': 'application/json'})
             res = conn.getresponse()
-            body = res.read()
-            if res.status == 200:
+        except (ConnectionError, ssl.SSLError):
+            conn.close()
+            if not kept:
+                raise
+            conn = None  # they had closed it in the meantime: once more, with a new one
+            continue
+        body = res.read()
+        if conn.sock:  # gone when the answer says that they close it
+            _open = conn, time.monotonic()
+        return res.status, res.headers, body
+
+def get_json(url, user_agent, tries=3, read=180):
+    """GET a JSON document from Open-Meteo, trying again as described above."""
+    failed, refused = 0, False
+    while True:
+        wait = 5.0
+        try:
+            status, headers, body = ask(url, user_agent, read)  # an answer for 46 places can take a while to start
+            if status == 200:
                 return json.loads(body)
             try:
                 reason = str(json.loads(body).get('reason', ''))
             except (ValueError, AttributeError):
                 reason = body[:200].decode('utf-8', 'replace')
-            short = 'minute' in reason.lower() or 'concurrent' in reason.lower()
-            wait = wait_for_reset(res.getheader('X-RateLimit-Reset')) if res.status == 429 and short else 5.0
-            if (res.status >= 500 or (res.status == 429 and short)) and again(attempt, tries, wait):
-                print(f'Open-Meteo: HTTP {res.status} {reason} Trying again in {wait:.0f} s.', file=sys.stderr)
-                time.sleep(wait)
-                continue
-            raise RuntimeError(f'HTTP {res.status}: {reason}')
+            problem = f'HTTP {status}: {reason}'
+            if status == 429 and ('minute' in reason.lower() or 'concurrent' in reason.lower()):
+                wait = wait_for_reset(None if refused else headers.get('X-RateLimit-Reset'))  # refused again: a whole minute
+                refused = True
+            elif status >= 500:
+                failed += 1
+            else:
+                raise RuntimeError(problem)
         except (OSError, http.client.HTTPException, ValueError) as e:  # timeouts, resets, cut-off answers
-            if not again(attempt, tries, 5.0):
-                raise
-            print(f'Open-Meteo request failed ({e}); trying again in 5 s', file=sys.stderr)
-            time.sleep(5)
-        finally:
-            conn.close()
+            failed += 1
+            problem = str(e) or type(e).__name__
+        if failed == tries or not time_for(wait):
+            raise RuntimeError(problem)
+        print(f'Open-Meteo: {problem}; trying again in {wait:.0f} s', file=sys.stderr)
+        time.sleep(wait)

@@ -163,10 +163,10 @@ def main():
     for j in jobs:
         model, hourly = j['model'], models[j['model']]
         wait = (j['ready'] - utcnow()).total_seconds()
+        if not openmeteo.time_for(max(wait, 0)):
+            say(f"{model}: {j['why']}, but {'not on all servers yet' if wait > 0 else 'no time is left'}; next time")
+            continue
         if wait > 0:
-            if not openmeteo.time_for(wait):
-                say(f"{model}: {j['why']}, but not on all servers yet; next time")
-                continue
             say(f"{model}: {j['why']}; all servers will have it in {wait:.0f} s")
             time.sleep(wait)
         try:
